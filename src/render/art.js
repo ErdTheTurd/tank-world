@@ -271,12 +271,19 @@ function paintPattern(ctx, id, cls) {
         ctx.fill();
       }
     }
+  } else if (id === "margin") {
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 3.4;
+    ctx.strokeRect(cx - box.rx + 7, cy - box.ry + 6, box.rx * 2 - 14, box.ry * 2 - 12);
+    ctx.lineWidth = 1.4;
+    ctx.globalAlpha = 0.85;
+    ctx.strokeRect(cx - box.rx + 12, cy - box.ry + 10, box.rx * 2 - 24, box.ry * 2 - 20);
   }
   ctx.restore();
 }
 
 function hullFinish(skin) {
-  if (COLORWAYS[skin] || skin === "ruled" || skin === "hatch" || skin === "stipple") return skin;
+  if (COLORWAYS[skin] || skin === "ruled" || skin === "hatch" || skin === "stipple" || skin === "margin") return skin;
   return "";
 }
 
@@ -295,7 +302,7 @@ export function getHull(classId, paintIndex, variant, skin) {
   const base = PAINTS[paintIndex] || PAINTS[0];
   const cls = CLASSES[classId];
   paintHull(ctx, cls, COLORWAYS[skin] || base, variant % 3);
-  if (skin === "ruled" || skin === "hatch" || skin === "stipple") paintPattern(ctx, skin, cls);
+  if (skin === "ruled" || skin === "hatch" || skin === "stipple" || skin === "margin") paintPattern(ctx, skin, cls);
   const sprite = { canvas, lw, lh };
   hullCache.set(key, sprite);
   return sprite;
@@ -313,7 +320,9 @@ function inkMark(ctx) {
 }
 
 export function drawDecal(ctx, id, barrel, recoil) {
-  if (!barrel || (id !== "chevron" && id !== "tally")) return;
+  if (!barrel) return;
+  const known = id === "chevron" || id === "tally" || id === "ring" || id === "cross" || id === "rivets";
+  if (!known) return;
   const len = barrel.length;
   ctx.save();
   ctx.translate(0, barrel.oy || 0);
@@ -328,7 +337,7 @@ export function drawDecal(ctx, id, barrel, recoil) {
       ctx.lineTo(x, 9);
       inkMark(ctx);
     }
-  } else {
+  } else if (id === "tally") {
     const x0 = len * 0.22;
     for (let i = 0; i < 5; i++) {
       const x = x0 + i * 5.8;
@@ -337,6 +346,58 @@ export function drawDecal(ctx, id, barrel, recoil) {
       ctx.lineTo(x + 2.4, 8);
       inkMark(ctx);
     }
+  } else if (id === "ring") {
+    ctx.beginPath();
+    ctx.arc(len * 0.72, 0, 7, 0, Math.PI * 2);
+    inkMark(ctx);
+  } else if (id === "cross") {
+    const x = len * 0.55;
+    ctx.beginPath();
+    ctx.moveTo(x - 6, -6);
+    ctx.lineTo(x + 6, 6);
+    ctx.moveTo(x - 6, 6);
+    ctx.lineTo(x + 6, -6);
+    inkMark(ctx);
+  } else {
+    const x0 = len * 0.4;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.arc(x0 + i * 7, (i - 1) * 3.2, 2.6, 0, Math.PI * 2);
+      ctx.fillStyle = RUST;
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+export function drawTurretMark(ctx, id, barrel) {
+  if (!barrel || (id !== "quill" && id !== "stamp")) return;
+  ctx.save();
+  ctx.translate(0, barrel.oy || 0);
+  ctx.rotate(barrel.angle || 0);
+  ctx.strokeStyle = INK;
+  ctx.fillStyle = "#5c5146";
+  ctx.lineCap = "round";
+  if (id === "quill") {
+    ctx.beginPath();
+    ctx.moveTo(barrel.length - 2, 0);
+    ctx.lineTo(barrel.length + 18, 0);
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(barrel.length + 18, 0);
+    ctx.lineTo(barrel.length + 12, -2.4);
+    ctx.lineTo(barrel.length + 12, 2.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    ctx.fillRect(6, -7, 14, 14);
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(6, -7, 14, 14);
   }
   ctx.restore();
 }
@@ -404,6 +465,22 @@ export function drawPlateMark(ctx, id, x, y, textWidth) {
     ctx.lineTo(x + half, top);
     ctx.lineTo(x + half, bot);
     ctx.lineTo(x + half - 5, bot);
+    ctx.stroke();
+  } else if (id === "nameticks") {
+    const top = y - 16;
+    ctx.moveTo(x - 8, top);
+    ctx.lineTo(x - 8, top + 5);
+    ctx.moveTo(x, top - 2);
+    ctx.lineTo(x, top + 5);
+    ctx.moveTo(x + 8, top);
+    ctx.lineTo(x + 8, top + 5);
+    ctx.stroke();
+  } else if (id === "namebox") {
+    ctx.strokeRect(x - half - 2, y - 15, half * 2 + 4, 20);
+  } else if (id === "ribbon") {
+    ctx.moveTo(x - half, y + 3);
+    ctx.quadraticCurveTo(x, y + 6, x + half - 6, y + 2);
+    ctx.lineTo(x + half + 2, y - 3);
     ctx.stroke();
   }
 }

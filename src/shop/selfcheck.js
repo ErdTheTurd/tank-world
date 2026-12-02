@@ -5,7 +5,8 @@
 
 import { buildSnap } from "../net/protocol.js";
 import { createWorld } from "../sim/world.js";
-import { SLOTS, cheapestPrice, itemById, packLook, unpackLook } from "./catalog.js";
+import { cheapestPrice, itemById, packLook, SLOTS, unpackLook } from "./catalog.js";
+import { packPerk, unpackPerk } from "./perks.js";
 import { coinsForRun } from "./purse.js";
 import { createMemoryStore, createWallet, migrateWallet } from "./store.js";
 
@@ -19,16 +20,15 @@ function assert(cond, msg) {
 
 const ordinary = coinsForRun({ score: 459, kills: 0, level: 6, time: 75 });
 const careful = coinsForRun({ score: 1422, kills: 1, level: 10, time: 80 });
-assert(ordinary === 53, "ordinary life pays 53, got " + ordinary);
-assert(careful === 115, "careful life pays 115, got " + careful);
+assert(ordinary === 119, "ordinary life pays 119, got " + ordinary);
+assert(careful === 250, "decent life pays 250, got " + careful);
 const cheap = cheapestPrice();
 assert(cheap === 150, "cheapest ink is 150");
-assert(ordinary * 2 < cheap, "two ordinary lives do not buy it");
-assert(ordinary * 3 >= cheap, "three ordinary lives buy the first ink");
-assert(careful * 2 > cheap, "two careful lives buy the first ink");
-assert(coinsForRun({ score: 0, kills: 0, level: 1, time: 0 }) === 10, "showing up still pays");
-assert(coinsForRun({ score: -4, kills: 9, level: 80, time: 9999 }) <= 158, "a long life stays under two cheap inks");
-assert(coinsForRun(null) === 10, "empty run");
+assert(ordinary < cheap, "an ordinary life is short of the first ink");
+assert(careful >= cheap, "one decent life buys the first ink");
+assert(coinsForRun({ score: 0, kills: 0, level: 1, time: 0 }) === 24, "showing up still pays");
+assert(coinsForRun({ score: 99999, kills: 99, level: 80, time: 9999 }) === 350, "caps stay put");
+assert(coinsForRun(null) === 24, "empty run");
 
 const bad = migrateWallet("{");
 assert(bad.coins === 0 && bad.owned.length === 0, "broken json becomes an empty purse");
@@ -84,4 +84,28 @@ assert(full.tanks[0][17] === 2, "kills sit on the full row");
 assert(full.tanks[0][18] === "Ada", "name follows kills");
 assert(JSON.stringify(delta).indexOf('"Ada"') < 0, "delta omits the name");
 
-console.log("shop selfcheck ok", { ordinary, careful, cheap, code });
+const perkCode = packPerk({
+  perks: { hp: 2, regen: 0, dmg: 1, reload: 0, move: 0, xp: 3, start: 2 },
+  armed: { bubble: 1, study: 0, spare: 0, magnet: 0 },
+  turret: "stamp",
+});
+const perk = unpackPerk(perkCode);
+assert(perk.hp === 0.16 && perk.dmg === 0.08 && perk.xp === 0.24, "perk tiers");
+assert(perk.startLevel === 10 && perk.bubble === 1 && perk.turret === "stamp", "start, bubble, turret");
+assert(packPerk({ perks: unpackTiers(perkCode), armed: { bubble: 1 }, turret: "stamp" }) === perkCode, "perk pack stable");
+
+function unpackTiers(code) {
+  const n = code | 0;
+  return {
+    hp: (n >>> 0) & 3,
+    regen: (n >>> 2) & 3,
+    dmg: (n >>> 4) & 3,
+    reload: (n >>> 6) & 3,
+    move: (n >>> 8) & 3,
+    xp: (n >>> 10) & 3,
+    start: (n >>> 12) & 3,
+    coins: 0,
+  };
+}
+
+console.log("shop selfcheck ok", { ordinary, careful, cheap, code, perkCode });

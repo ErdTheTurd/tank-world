@@ -28,6 +28,7 @@ import {
 import { createGrid, gridClear, gridInsert, gridVisit } from "./grid.js";
 import { clamp, makeRand, turnToward } from "./math.js";
 import { controlBot, preferredClass } from "./bots.js";
+import { unpackPerk } from "../shop/perks.js";
 
 const MAX_TANKS = BOT_COUNT + 1;
 const MAX_SHAPES = 260;
@@ -135,6 +136,7 @@ function makeTank(index) {
     aimJitter: 0.1,
     fleeAt: 0.35,
     invuln: 0,
+    regenHold: 0,
     holdFire: 0,
     roused: -1,
     clips: 0,
@@ -222,10 +224,10 @@ function makeTrap() {
 }
 
 function makeEvent() {
-  return { type: 0, x: 0, y: 0, a: 0, b: 0 };
+  return { type: 0, x: 0, y: 0, a: 0, b: 0, nx: 0, ny: 0 };
 }
 
-function pushEvent(world, type, x, y, a, b) {
+function pushEvent(world, type, x, y, a, b, nx, ny) {
   if (world.evN >= MAX_EVENTS) return;
   const e = world.events[world.evN++];
   e.type = type;
@@ -233,6 +235,8 @@ function pushEvent(world, type, x, y, a, b) {
   e.y = y;
   e.a = a;
   e.b = b;
+  e.nx = nx || 0;
+  e.ny = ny || 0;
 }
 
 export function createWorld(opts) {
@@ -447,19 +451,60 @@ function preferredStatIndex(tank) {
 function recompute(tank) {
   const m = CLASSES[tank.classId].mods;
   const s = tank.stat;
+  const p = tank.perk || {};
   const prev = tank.maxHp;
-  tank.maxHp = BASE.hp * m.hp * (1 + s[0] * 0.2);
-  tank.regen = BASE.regen * m.regen * (1 + s[1] * 0.32);
+  const gun = p.turret === "quill" ? 1.12 : 1;
+  const stamp = p.turret === "stamp" ? 1.12 : 1;
+  tank.maxHp = BASE.hp * m.hp * (1 + s[0] * 0.2) * (1 + (p.hp || 0));
+  tank.regen = BASE.regen * m.regen * (1 + s[1] * 0.32) * (1 + (p.regen || 0));
   tank.ram = BASE.ram * m.ram * (1 + s[2] * 0.26);
-  tank.shellSpeed = BASE.shellSpeed * m.speed * (1 + s[3] * 0.1);
-  tank.shellDmg = BASE.shellDmg * m.dmg * (1 + s[4] * 0.19);
+  tank.shellSpeed = BASE.shellSpeed * m.speed * (1 + s[3] * 0.1) * gun;
+  tank.shellDmg = BASE.shellDmg * m.dmg * (1 + s[4] * 0.19) * stamp * (1 + (p.dmg || 0));
   tank.pierce = BASE.pierce * m.pierce * (1 + s[5] * 0.24);
-  tank.reload = (BASE.reload * m.reload) / (1 + s[6] * 0.14);
-  tank.move = BASE.move * m.move * (1 + s[7] * 0.07);
+  tank.reload = (BASE.reload * m.reload) / (1 + s[6] * 0.14) / (1 + (p.reload || 0));
+  tank.move = BASE.move * m.move * (1 + s[7] * 0.07) * (1 + (p.move || 0));
   tank.r = m.radius;
   tank.turn = BASE.turn * m.turn;
   if (tank.hp > tank.maxHp) tank.hp = tank.maxHp;
   return tank.maxHp - prev;
+}
+
+function raiseStart(tank) {
+  const start = tank.perk ? tank.perk.startLevel : 0;
+  if (!start || start <= tank.level) return;
+  const gain = start - tank.level;
+  tank.level = start;
+  tank.points += gain;
+  tank.xp = 0;
+  tank.xpNext = xpToNext(start);
+  recompute(tank);
+  tank.hp = tank.maxHp;
+}
+
+function armFresh(tank) {
+  const p = tank.perk;
+  if (!p || tank.perkSpent) return;
+  tank.perkSpent = 1;
+  if (p.bubble) tank.shieldHits = 1;
+  if (p.study) tank.studyLeft = 60;
+  if (p.spare) tank.spareLives = 1;
+  if (p.magnet) tank.magnet = 1;
+}
+
+export function notePerk(world, sessionId, code) {
+  const unpacked = unpackPerk(code);
+  for (let i = 0; i < world.tankN; i++) {
+    const t = world.tanks[i];
+    if (t.isBot) continue;
+    const mine = sessionId ? t.sessionId === sessionId : t.isPlayer && !t.sessionId;
+    if (!mine) continue;
+    t.perkCode = code | 0;
+    t.perk = unpacked;
+    armFresh(t);
+    raiseStart(t);
+    recompute(t);
+    if (t.alive && t.hp > t.maxHp) t.hp = t.maxHp;
+  }
 }
 
 function spendStat(tank, i) {
@@ -509,6 +554,13 @@ function tryChoose(world, tank, id) {
   considerChoice(tank);
 }
 
+function scaledXp(tank, amount) {
+  let n = amount;
+  if (tank.perk && tank.perk.xp) n *= 1 + tank.perk.xp;
+  if (tank.studyLeft > 0) n *= 2;
+  return n;
+}
+
 function grantXp(world, tank, amount) {
   if (!tank.alive || amount <= 0) return;
   if (tank.level >= MAX_LEVEL) return;
@@ -537,7 +589,7 @@ function credit(world, killer, xp, x, y, killedTank) {
   if (world.mode === "teams") world.teamScore[t.team] += xp;
   if (killedTank) t.kills += 1;
   pushEvent(world, EV_XP, x, y, t.index, xp);
-  const gain = t.isBot ? Math.max(1, Math.round(xp * 0.36)) : xp;
+  const gain = t.isBot ? Math.max(1, Math.round(xp * 0.36)) : Math.max(1, Math.round(scaledXp(t, xp)));
   grantXp(world, t, gain);
 }
 
@@ -671,6 +723,16 @@ function killShape(world, shape, killer) {
   shape.respawn = 2.4 + world.rand() * 3.2;
   pushEvent(world, EV_SHATTER, shape.x, shape.y, shape.type, shape.seed);
   credit(world, killer, SHAPE_DEFS[shape.type].xp, shape.x, shape.y, false);
+  const xp = SHAPE_DEFS[shape.type].xp;
+  for (let i = 0; i < world.tankN; i++) {
+    const t = world.tanks[i];
+    if (!t.alive || !t.magnet || t.isBot) continue;
+    const dx = t.x - shape.x;
+    const dy = t.y - shape.y;
+    if (dx * dx + dy * dy > 220 * 220) continue;
+    const share = t.index === killer ? xp * 0.25 : xp * 0.4;
+    grantXp(world, t, Math.max(1, Math.round(scaledXp(t, share))));
+  }
 }
 
 function releaseDrones(world, tank) {
@@ -721,6 +783,21 @@ function rebuildDrones(world, tank) {
 
 function killTank(world, tank, killer, shapeType) {
   if (!tank.alive) return;
+  if (tank.spareLives > 0) {
+    tank.spareLives = 0;
+    tank.hp = Math.max(1, tank.maxHp * 0.55);
+    tank.score = Math.floor(tank.score * 0.5);
+    tank.invuln = 2.4;
+    tank.wantFire = false;
+    tank.vx = 0;
+    tank.vy = 0;
+    if (findQuietSpot(world, 280, tank.team)) {
+      tank.x = world.spotX;
+      tank.y = world.spotY;
+    }
+    pushEvent(world, EV_HURT, tank.x, tank.y, tank.index, 0);
+    return;
+  }
   tank.alive = false;
   tank.hp = 0;
   tank.choosing = 0;
@@ -756,8 +833,34 @@ function killTank(world, tank, killer, shapeType) {
   }
 }
 
-function hurtTank(world, tank, amount, killer, shapeType) {
+function awayFrom(tank, srcX, srcY, killer, world) {
+  let nx = 0;
+  let ny = 0;
+  if (srcX != null && srcY != null) {
+    nx = tank.x - srcX;
+    ny = tank.y - srcY;
+  } else if (killer >= 0 && world.tanks[killer]) {
+    nx = tank.x - world.tanks[killer].x;
+    ny = tank.y - world.tanks[killer].y;
+  }
+  const mag = Math.hypot(nx, ny);
+  if (mag < 0.001) return { nx: 0, ny: -1 };
+  return { nx: nx / mag, ny: ny / mag };
+}
+
+function hurtTank(world, tank, amount, killer, shapeType, srcX, srcY) {
   if (!tank.alive || tank.invuln > 0 || amount <= 0) return;
+  const away = awayFrom(tank, srcX, srcY, killer, world);
+  if (tank.shieldHits > 0) {
+    tank.shieldHits = 0;
+    tank.invuln = Math.max(tank.invuln, 0.45);
+    if (tank.isPlayer) {
+      tank.vx += away.nx * 28;
+      tank.vy += away.ny * 28;
+    }
+    pushEvent(world, EV_HURT, tank.x, tank.y, tank.index, 0, away.nx, away.ny);
+    return;
+  }
   if (killer >= 0 && tank.isBot) {
     const src = world.tanks[killer];
     if (src && !src.isBot) {
@@ -772,7 +875,16 @@ function hurtTank(world, tank, amount, killer, shapeType) {
     }
   }
   tank.hp -= amount;
-  pushEvent(world, EV_HURT, tank.x, tank.y, tank.index, amount);
+  tank.regenHold = 3;
+  if (tank.isPlayer) {
+    const kick = Math.min(86, 16 + amount * 2.4);
+    tank.vx += away.nx * kick;
+    tank.vy += away.ny * kick;
+    const shove = Math.min(16, 5 + amount * 0.18);
+    tank.x += away.nx * shove;
+    tank.y += away.ny * shove;
+  }
+  pushEvent(world, EV_HURT, tank.x, tank.y, tank.index, amount, away.nx, away.ny);
   if (tank.hp <= 0) killTank(world, tank, killer, shapeType || 0);
 }
 
@@ -932,7 +1044,7 @@ function onTankShape(index) {
   a.y -= ny * overlap;
   hurtShape(world, s, a.ram * hitDt * 3.1, a.index);
   if (!a.alive || a.invuln > 0) return;
-  hurtTank(world, a, SHAPE_DEFS[s.type].touch * hitDt, -1, s.type);
+  hurtTank(world, a, SHAPE_DEFS[s.type].touch * hitDt, -1, s.type, s.x, s.y);
 }
 
 function shellHits(world, shell) {
@@ -947,7 +1059,7 @@ function shellHits(world, shell) {
     if (dx * dx + dy * dy > rr * rr) continue;
     if (shell.stuckKind === 1 && shell.stuckId === t.index && shell.stuckGen === t.gen) return false;
     const resist = 9 + t.ram * 0.2;
-    hurtTank(world, t, shell.dmg, shell.owner, 0);
+    hurtTank(world, t, shell.dmg, shell.owner, 0, shell.x, shell.y);
     shell.hp -= resist;
     t.vx += shell.vx * 0.018;
     t.vy += shell.vy * 0.018;
@@ -1119,7 +1231,7 @@ function trapTouch(world, tank, dt) {
     const rr = trap.r + tank.r * 0.35;
     if (dx * dx + dy * dy > rr * rr) continue;
     if (trap.slow < slow) slow = trap.slow;
-    hurtTank(world, tank, trap.dps * dt, trap.owner, 0);
+    hurtTank(world, tank, trap.dps * dt, trap.owner, 0, trap.x, trap.y);
     if (!tank.alive) break;
   }
   return slow;
@@ -1166,7 +1278,9 @@ function integrateTank(world, tank, dt) {
   }
   tryFire(world, tank, dt);
   if (tank.invuln > 0) tank.invuln -= dt;
-  if (tank.hp < tank.maxHp) tank.hp = Math.min(tank.maxHp, tank.hp + tank.regen * dt);
+  if (tank.regenHold > 0) tank.regenHold -= dt;
+  else if (tank.hp < tank.maxHp) tank.hp = Math.min(tank.maxHp, tank.hp + tank.regen * dt);
+  if (tank.studyLeft > 0) tank.studyLeft = Math.max(0, tank.studyLeft - dt);
   tank.recoil *= Math.exp(-dt * 14);
   if (!Number.isFinite(tank.x) || !Number.isFinite(tank.y)) {
     tank.x = ARENA / 2;
@@ -1371,6 +1485,8 @@ function respawnPlayer(world) {
   world.killerName = "";
   world.deathReady = false;
   considerChoice(tank);
+  raiseStart(tank);
+  if (world.hurtFrac && tank.isPlayer) tank.hp = Math.max(1, Math.round(tank.maxHp * world.hurtFrac));
 }
 
 function applyPlayer(world, tank, cmd) {
@@ -1564,6 +1680,8 @@ function respawnHuman(world, tank) {
     world.deathReady = false;
   }
   considerChoice(tank);
+  raiseStart(tank);
+  if (world.hurtFrac && tank.isPlayer) tank.hp = Math.max(1, Math.round(tank.maxHp * world.hurtFrac));
 }
 
 export function step(world, dt, cmd) {
@@ -1629,6 +1747,7 @@ export function step(world, dt, cmd) {
   }
 
   ramPass(world, dt);
+  demoHit(world, dt);
 
   if (cmd) {
     cmd.upgrade = -1;
@@ -1644,6 +1763,24 @@ export function step(world, dt, cmd) {
       box.respawn = false;
     }
   }
+}
+
+function demoHit(world, dt) {
+  if (!world.hitDemo) return;
+  world.hitDemoT = (world.hitDemoT || 0) + dt;
+  if (world.hitDemoT < 1.5) return;
+  world.hitDemoT -= 1.5;
+  let tank = null;
+  for (let i = 0; i < world.tankN; i++) {
+    const t = world.tanks[i];
+    if (t.isPlayer && t.alive) tank = t;
+  }
+  if (!tank || tank.hp <= 10) return;
+  const amount = Math.min(8, tank.hp - 10);
+  if (amount <= 0) return;
+  const ang = world.rand() * Math.PI * 2;
+  tank.invuln = 0;
+  hurtTank(world, tank, amount, -1, 0, tank.x - Math.cos(ang) * 48, tank.y - Math.sin(ang) * 48);
 }
 
 export function classOptions(tank) {

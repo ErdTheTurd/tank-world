@@ -9,6 +9,7 @@ import { EV_HURT, EV_LEVEL, EV_POP, EV_SHATTER, EV_SHOT, EV_XP } from "../sim/co
 import { clamp } from "../sim/math.js";
 import { localTank } from "../sim/world.js";
 import { unpackLook } from "../shop/catalog.js";
+import { unpackPerk } from "../shop/perks.js";
 import {
   BONE,
   FIELD_MARKS,
@@ -29,6 +30,7 @@ import {
   drawTreadNotches,
   drawTreads,
   drawTurret,
+  drawTurretMark,
   getDoodles,
   getHull,
   getPaper,
@@ -63,6 +65,7 @@ export function createView() {
     trailN: new Uint8Array(380),
     wasShell: new Uint8Array(380),
     tankFlash: new Float32Array(16),
+    playerFlash: 0,
     shapeFlash: new Float32Array(280),
     droneFlash: new Float32Array(32),
     reduce: false,
@@ -79,7 +82,7 @@ export function createView() {
 }
 
 function spawn(view, kind, x, y, vx, vy, life, r, tint) {
-  if (view.reduce && (view.pCur & 3) !== 0) {
+  if (view.reduce && kind !== 10 && (view.pCur & 3) !== 0) {
     view.pCur = (view.pCur + 1) % PARTS;
     return;
   }
@@ -97,6 +100,18 @@ function spawn(view, kind, x, y, vx, vy, life, r, tint) {
   p.rot = 0;
   p.vr = (kind === 2 || kind === 4 ? 1 : 0.2) * (view.pCur % 2 ? 1 : -1);
   p.tint = tint;
+}
+
+function splatter(view, x, y, nx, ny) {
+  const ang = Math.atan2(ny || -1, nx || 0);
+  const n = view.reduce ? 5 : 12;
+  for (let i = 0; i < n; i++) {
+    const spread = (i / Math.max(1, n - 1) - 0.5) * 1.2;
+    const a = ang + spread;
+    const speed = view.reduce ? 0 : 80 + (i % 5) * 26;
+    const dist = view.reduce ? 8 + (i % 3) * 7 : 0;
+    spawn(view, 9, x + Math.cos(a) * dist, y + Math.sin(a) * dist, Math.cos(a) * speed, Math.sin(a) * speed, view.reduce ? 0.16 : 0.34, 4.2 + (i % 4) * 1.8, i % 2);
+  }
 }
 
 function burst(view, kind, x, y, n, speed, life, r, tint) {
@@ -122,7 +137,14 @@ export function eatEvents(world, view) {
       else if (idx >= 1000) view.shapeFlash[idx - 1000] = 1;
       else view.tankFlash[idx] = 1;
       burst(view, 1, e.x, e.y, view.reduce ? 2 : 7, 90, 0.32, 3.1, 1);
-      if (player && idx === player.index && !view.reduce) view.shake = Math.min(5, view.shake + 3.1);
+      if (player && idx === player.index) {
+        view.playerFlash = 0.16;
+        const nx = e.nx || 0;
+        const ny = e.ny || -1;
+        splatter(view, e.x, e.y, nx, ny);
+        if (e.b > 0.5) spawn(view, 10, e.x, e.y - 16, nx * 8, (view.reduce ? 0 : -22) + ny * 6, 0.7, Math.max(1, Math.round(e.b)), 0);
+        if (!view.reduce && e.b > 0) view.shake = Math.min(8, view.shake + Math.min(7.5, 1.4 + e.b * 0.16));
+      }
     } else if (e.type === EV_SHATTER) {
       const n = e.a === 4 ? 22 : e.a === 3 ? 16 : 12;
       burst(view, 2, e.x, e.y, view.reduce ? 4 : n, 120 + e.a * 18, 0.7, 4.2 + e.a, e.a);
@@ -133,6 +155,8 @@ export function eatEvents(world, view) {
       }
     } else if (e.type === EV_LEVEL && player && e.a === player.index) {
       view.shake = Math.min(5, view.shake + 2);
+      if (!view.hpShow) view.hpShow = new Float32Array(16);
+      view.hpShow[player.index] = 2.2;
     } else if (e.type === EV_XP && player && e.a === player.index) {
       spawn(view, 3, e.x, e.y - 10, 0, -28, 0.7, e.b, 2);
     }
@@ -376,8 +400,12 @@ function drawOneTank(ctx, view, tank, time) {
   const barrels = cls.barrels;
   for (let i = 0; i < barrels.length; i++) {
     drawBarrel(ctx, barrels[i], tank.recoil);
-    if (look.decal === "chevron" || look.decal === "tally") drawDecal(ctx, look.decal, barrels[i], tank.recoil);
+    if (look.decal === "chevron" || look.decal === "tally" || look.decal === "ring" || look.decal === "cross" || look.decal === "rivets") {
+      drawDecal(ctx, look.decal, barrels[i], tank.recoil);
+    }
   }
+  const perk = view.perkOf ? unpackPerk(view.perkOf(tank) | 0) : null;
+  if (perk && perk.turret && barrels[0]) drawTurretMark(ctx, perk.turret, barrels[0]);
   ctx.restore();
 
   if (tank.invuln > 0) {
@@ -412,7 +440,27 @@ function drawOneTank(ctx, view, tank, time) {
     ctx.globalAlpha = 1;
   }
 
-  if (flash > 0.08) {
+  if (tank.shieldHits > 0) {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.globalAlpha = 0.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, tank.r + 18, 0.2, Math.PI * 1.7);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  if (tank.isPlayer && view.playerFlash > 0) {
+    ctx.globalAlpha = 0.82;
+    ctx.fillStyle = BONE;
+    ctx.beginPath();
+    ctx.arc(0, 0, tank.r * 0.98, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  } else if (flash > 0.08) {
     ctx.globalAlpha = Math.min(0.5, flash * 0.55);
     ctx.fillStyle = BONE;
     ctx.beginPath();
@@ -432,8 +480,23 @@ function drawOneTank(ctx, view, tank, time) {
   ctx.fillStyle = hp > 0.45 ? paint.fill : hp > 0.22 ? "#c4893e" : RUST;
   ctx.fillRect(tank.x - barW / 2, by, barW * hp, 4);
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 1;
+  const punched = tank.isPlayer && view.playerFlash > 0;
+  ctx.lineWidth = punched || (flash > 0.08 && !view.reduce) ? 2.4 : 1;
   ctx.strokeRect(tank.x - barW / 2 + 0.5, by + 0.5, barW, 4);
+  if ((punched || (flash > 0.08 && !view.reduce))) {
+    const tip = tank.x - barW / 2 + barW * hp;
+    ctx.beginPath();
+    ctx.moveTo(tip, by - 3);
+    ctx.lineTo(tip, by + 7);
+    ctx.stroke();
+  }
+  if (view.hpShow && tank.isPlayer && view.hpShow[tank.index] > 0) {
+    ctx.font = '650 13px "Fraunces TW", serif';
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = INK;
+    ctx.fillText(String(Math.round(tank.maxHp)), tank.x + barW / 2 + 6, by + 2);
+  }
   const label = tank.name + "  " + tank.level;
   ctx.font = '600 12px "Atkinson TW", sans-serif';
   ctx.textAlign = "center";
@@ -443,7 +506,9 @@ function drawOneTank(ctx, view, tank, time) {
   if (look.plate === "banner") drawPlateBack(ctx, tank.x, by - 2, labelW);
   ctx.fillStyle = INK;
   ctx.fillText(label, tank.x, by - 2);
-  if (look.plate === "underline" || look.plate === "brackets") drawPlateMark(ctx, look.plate, tank.x, by - 2, labelW);
+  if (look.plate === "underline" || look.plate === "brackets" || look.plate === "nameticks" || look.plate === "namebox" || look.plate === "ribbon") {
+    drawPlateMark(ctx, look.plate, tank.x, by - 2, labelW);
+  }
 }
 
 function drawMinimap(ctx, view, world) {
@@ -614,11 +679,24 @@ function drawParticles(ctx, view) {
       ctx.moveTo(-1, 0);
       ctx.lineTo(p.r * 0.55, 0);
       ctx.stroke();
-    } else if (p.kind === 6) {
+      } else if (p.kind === 6) {
       ctx.fillStyle = "rgba(36, 28, 21, 0.82)";
       ctx.beginPath();
       ctx.ellipse(0, 0, p.r, p.r * 0.7, 0.2, 0, Math.PI * 2);
       ctx.fill();
+    } else if (p.kind === 7) {
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-p.r, 0);
+      ctx.quadraticCurveTo(0, -p.r, p.r * 0.8, -p.r * 0.2);
+      ctx.stroke();
+    } else if (p.kind === 8) {
+      ctx.fillStyle = BONE;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(-p.r * 0.45, -p.r * 0.45, p.r, p.r);
+      ctx.fillRect(-p.r * 0.45, -p.r * 0.45, p.r, p.r);
     } else if (p.kind === 2) {
       const pal = [BONE, "#e4c78a", "#c4623c", "#8d8472", "#3e4a58"];
       ctx.fillStyle = pal[p.tint] || BONE;
@@ -631,6 +709,17 @@ function drawParticles(ctx, view) {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+    } else if (p.kind === 9) {
+      ctx.fillStyle = INK;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, p.r * (1.15 + p.tint * 0.25), p.r * 0.7, 0.35, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (p.kind === 10) {
+      ctx.globalAlpha = Math.min(1, a * 1.8);
+      ctx.fillStyle = "#6e3422";
+      ctx.font = '700 16px "Fraunces TW", serif';
+      ctx.textAlign = "center";
+      ctx.fillText("-" + Math.round(p.r), 0, 0);
     } else if (p.kind === 0) {
       ctx.fillStyle = "rgba(70, 58, 44, 0.35)";
       ctx.beginPath();
@@ -689,11 +778,47 @@ function noteDeaths(view, world) {
       if (style === "scraps") burst(view, 4, t.x, t.y, view.reduce ? 4 : 10, 90, 0.7, 6, 0);
       else if (style === "ticks") burst(view, 5, t.x, t.y, view.reduce ? 4 : 12, 70, 0.55, 8, 0);
       else if (style === "burst") burst(view, 6, t.x, t.y, view.reduce ? 3 : 8, 40, 0.65, 10, 0);
+      else if (style === "feathers") burst(view, 7, t.x, t.y, view.reduce ? 4 : 9, 80, 0.7, 8, 0);
+      else if (style === "squares") burst(view, 8, t.x, t.y, view.reduce ? 4 : 9, 85, 0.65, 6, 0);
       else burst(view, 2, t.x, t.y, view.reduce ? 4 : 9, 110, 0.6, 5, 1);
       if (t.isPlayer) view.shake = view.reduce ? 0 : 9;
     }
+    if (!view.wasAlive[i] && alive && t.isPlayer) {
+      if (!view.hpShow) view.hpShow = new Float32Array(16);
+      view.hpShow[i] = 2.2;
+    }
     view.wasAlive[i] = alive;
   }
+}
+
+function drawVignette(ctx, view, world) {
+  const me = localTank(world);
+  if (!me || !me.alive || !(me.maxHp > 0)) return;
+  const frac = me.hp / me.maxHp;
+  if (frac >= 0.35) return;
+  const depth = (0.35 - frac) / 0.35;
+  let alpha = 0.32 + depth * 0.58;
+  if (!view.reduce && frac < 0.2) alpha *= 0.72 + 0.28 * Math.sin(world.time * 2.1);
+  const ink = "24, 16, 12";
+  const edge = Math.min(128, Math.round(Math.min(view.w, view.h) * (0.14 + depth * 0.12)));
+  ctx.save();
+  const bands = [
+    [0, 0, view.w, edge, 0, 0, 0, edge],
+    [0, view.h - edge, view.w, edge, 0, view.h - edge, 0, view.h],
+    [0, 0, edge, view.h, 0, 0, edge, 0],
+    [view.w - edge, 0, edge, view.h, view.w - edge, 0, view.w, 0],
+  ];
+  for (let i = 0; i < bands.length; i++) {
+    const b = bands[i];
+    const g = ctx.createLinearGradient(b[4], b[5], b[6], b[7]);
+    const edgeAlpha = i === 1 ? alpha * 0.55 : alpha;
+    const fromEdge = i === 0 || i === 2;
+    g.addColorStop(fromEdge ? 0 : 1, "rgba(" + ink + "," + edgeAlpha + ")");
+    g.addColorStop(fromEdge ? 1 : 0, "rgba(" + ink + ",0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(b[0], b[1], b[2], b[3]);
+  }
+  ctx.restore();
 }
 
 export function drawWorld(ctx, view, world, dt) {
@@ -709,6 +834,12 @@ export function drawWorld(ctx, view, world, dt) {
   tickParticles(view, dt);
   for (let i = 0; i < view.tankFlash.length; i++) {
     if (view.tankFlash[i] > 0) view.tankFlash[i] = Math.max(0, view.tankFlash[i] - dt * 6);
+  }
+  if (view.playerFlash > 0) view.playerFlash = Math.max(0, view.playerFlash - dt);
+  if (view.hpShow) {
+    for (let i = 0; i < view.hpShow.length; i++) {
+      if (view.hpShow[i] > 0) view.hpShow[i] = Math.max(0, view.hpShow[i] - dt);
+    }
   }
   for (let i = 0; i < world.shapeN; i++) {
     if (view.shapeFlash[i] > 0) view.shapeFlash[i] = Math.max(0, view.shapeFlash[i] - dt * 3.2);
@@ -754,7 +885,7 @@ export function drawWorld(ctx, view, world, dt) {
     const base = i * TRAIL;
     const owner = s.owner >= 0 ? world.tanks[s.owner] : null;
     const trail = owner ? lookFor(view, owner).trail : "";
-    if (trail === "dotted" || trail === "blot") {
+    if (trail === "dotted" || trail === "blot" || trail === "seed") {
       for (let k = 0; k < TRAIL; k++) {
         const x = view.trailX[base + k];
         const y = view.trailY[base + k];
@@ -765,6 +896,12 @@ export function drawWorld(ctx, view, world, dt) {
           ctx.ellipse(x, y, Math.max(2.2, s.r * 0.85), Math.max(1.4, s.r * 0.42), k, 0, Math.PI * 2);
           ctx.fill();
           ctx.globalAlpha = 1;
+        } else if (trail === "seed") {
+          ctx.globalAlpha = 0.8;
+          ctx.fillStyle = INK;
+          ctx.ellipse(x, y, 3.2, 1.6, k, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
         } else {
           ctx.globalAlpha = 0.62;
           ctx.fillStyle = INK;
@@ -773,6 +910,26 @@ export function drawWorld(ctx, view, world, dt) {
           ctx.globalAlpha = 1;
         }
       }
+    } else if (trail === "tick" || trail === "twin") {
+      ctx.strokeStyle = INK;
+      ctx.globalAlpha = 0.75;
+      ctx.lineWidth = trail === "twin" ? 1.4 : 1.6;
+      if (trail === "twin") {
+        ctx.beginPath();
+        ctx.moveTo(view.trailX[base + TRAIL - 1], view.trailY[base + TRAIL - 1] - 3);
+        for (let k = TRAIL - 2; k >= 0; k--) ctx.lineTo(view.trailX[base + k], view.trailY[base + k] - 3);
+        ctx.moveTo(view.trailX[base + TRAIL - 1], view.trailY[base + TRAIL - 1] + 3);
+        for (let k = TRAIL - 2; k >= 0; k--) ctx.lineTo(view.trailX[base + k], view.trailY[base + k] + 3);
+        ctx.stroke();
+      } else {
+        for (let k = 0; k < TRAIL; k++) {
+          ctx.beginPath();
+          ctx.moveTo(view.trailX[base + k], view.trailY[base + k] - 4);
+          ctx.lineTo(view.trailX[base + k], view.trailY[base + k] + 4);
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
     } else {
       ctx.beginPath();
       ctx.moveTo(view.trailX[base + TRAIL - 1], view.trailY[base + TRAIL - 1]);
@@ -817,6 +974,7 @@ export function drawWorld(ctx, view, world, dt) {
   drawBorder(ctx);
   ctx.restore();
 
+  drawVignette(ctx, view, world);
   drawMinimap(ctx, view, world);
   if (view.showCross && view.mx >= 0) drawCross(ctx, view.mx, view.my);
   if (view.sticks && view.sticks.on) {
@@ -895,7 +1053,11 @@ export function drawTitlePlate(ctx, view, rect, time) {
   const showBarrel = CLASSES.scuff.barrels[0];
   const showKick = view.reduce ? 0 : Math.max(0, Math.sin(time * 2.2));
   drawBarrel(ctx, showBarrel, showKick);
-  if (mine.decal === "chevron" || mine.decal === "tally") drawDecal(ctx, mine.decal, showBarrel, showKick);
+  if (mine.decal && mine.decal !== "notches") drawDecal(ctx, mine.decal, showBarrel, showKick);
+  if (view.myPerk) {
+    const gun = unpackPerk(view.myPerk).turret;
+    if (gun) drawTurretMark(ctx, gun, showBarrel);
+  }
   ctx.restore();
 
   ctx.fillStyle = INK_SOFT;

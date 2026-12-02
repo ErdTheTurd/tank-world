@@ -78,6 +78,7 @@ export function createSession(hooks) {
     forceFull: true,
     lastSend: 0,
     cosmetic: 0,
+    perk: 0,
     hooks,
   };
 
@@ -99,9 +100,10 @@ export function createSession(hooks) {
         name: String(row.name || "Wanderer").slice(0, 14),
         joinedAt: saneJoin(row.joinedAt, Date.now()),
         c: Number.isFinite(row.c) ? row.c | 0 : 0,
+        k: Number.isFinite(row.k) ? row.k | 0 : 0,
       });
     }
-    next.set(self.sid, { sid: self.sid, name: self.name, joinedAt: self.joinedAt, c: self.cosmetic | 0 });
+    next.set(self.sid, { sid: self.sid, name: self.name, joinedAt: self.joinedAt, c: self.cosmetic | 0, k: self.perk | 0 });
     const joined = [];
     const left = [];
     for (const id of next.keys()) if (!self.present.has(id)) joined.push(id);
@@ -207,7 +209,7 @@ export function createSession(hooks) {
       await supabase().removeChannel(ch);
       return false;
     }
-    const status = await ch.track({ sid: self.sid, name, joinedAt: self.joinedAt, c: self.cosmetic | 0 });
+    const status = await ch.track({ sid: self.sid, name, joinedAt: self.joinedAt, c: self.cosmetic | 0, k: self.perk | 0 });
     if (status !== "ok" || self.abandoned) {
       await supabase().removeChannel(ch);
       if (self.abandoned) return false;
@@ -232,6 +234,10 @@ export function createSession(hooks) {
 
   self.setCosmetic = (code) => {
     self.cosmetic = code | 0;
+  };
+
+  self.setPerk = (code) => {
+    self.perk = code | 0;
   };
 
   self.quickPlay = async (mode, name, fixedRoom) => {

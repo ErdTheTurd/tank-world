@@ -10,7 +10,7 @@ export const BOT_COUNT = 12;
 
 export const BASE = {
   hp: 100,
-  regen: 2.15,
+  regen: 5.55,
   ram: 15,
   shellSpeed: 540,
   shellDmg: 17,

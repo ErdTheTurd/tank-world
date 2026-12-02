@@ -75,7 +75,8 @@ export function playShot() {
 }
 
 export function playHit() {
-  envNoise(320, 0.8, 0.05, 0.35);
+  envNoise(220, 0.55, 0.07, 0.45);
+  tone(128, 0.045, 0.05);
 }
 
 export function playShatter() {

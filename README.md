@@ -31,7 +31,9 @@ A nickname stays in `localStorage` on this browser. Online play sends that nickn
 
 Coins are paid when a life ends, from the scratch, the kills, the level, and the time on the paper. Solo and online use the same count. **The stall** on the title screen sells ink only: a hull color or paper finish, a mark on the barrel or the treads, a shell trail, the way a hull scatters, and a flourish on the name. None of it changes the machine.
 
-The purse is `tankworld-wallet-v1` in `localStorage` on this browser: coins, owned ids, and what is equipped. There is no account and no payment. Other players see the equipped set as one small number on room presence. The position snapshots stay the same size, except a full resync also carries each tank's kill count so the payout can match.
+The purse is `tankworld-wallet-v1` in `localStorage` on this browser: coins, owned ids, what is equipped, and bench perks. There is no account and no payment. Other players see the equipped ink as one integer on room presence, and the bench as a second small integer the host applies. The 15Hz snapshots stay the same size. A full resync still carries each tank's kill count so the payout can match.
+
+A decent life, about level 10, pays enough for the cheapest ink. The top bench tiers take many lives. Adding `?coins=5000` to the page URL grants that many coins once on this page load, then the parameter is removed from the address so a refresh or a return to the title does not grant them again. `?hurt=1` drops the player to about a quarter of their health on each spawn, once per page load, and is removed the same way. `?hitdemo=1` nicks the player for 8 health every second and a half, from a random side, and never takes them below 10. It is removed the same way.
 
 ## Hulls
 

@@ -1,7 +1,7 @@
 /** DOM screens. Text only ever goes through textContent. */
 
 import { CLASSES } from "./sim/classes.js";
-import { STATS, STAT_CAP, EV_CLASS, EV_DIE, EV_LEVEL } from "./sim/constants.js";
+import { STATS, STAT_CAP, EV_CLASS, EV_DIE, EV_HURT, EV_LEVEL } from "./sim/constants.js";
 import { localTank } from "./sim/world.js";
 import { PAINTS, drawBarrel, drawTreads, drawTurret, getHull, hullBox } from "./render/art.js";
 import { playTick } from "./audio.js";
@@ -76,6 +76,10 @@ export function createUi(handlers, wallet) {
   const clsName = $("cls-name");
   const score = $("score");
   const xpFill = $("xp-fill");
+  const hpRead = $("hp-read");
+  const hpFill = $("hp-fill");
+  const hpBar = $("hp-bar");
+  const hpTick = $("hp-tick");
   const board = $("board");
   const banner = $("banner");
   const bannerKicker = $("banner-kicker");
@@ -150,8 +154,20 @@ export function createUi(handlers, wallet) {
   const purse = $("purse");
 
   nick.value = readStore("tankworld-name") || "";
-  let bestScore = Number(readStore("tankworld-best") || 0) || 0;
-  best.textContent = bestScore ? "Best scratch  " + bestScore : "No scratch yet";
+  let bestScore = 0;
+  function paintBest() {
+    bestScore = Number(readStore("tankworld-best") || 0) || 0;
+    if (best) best.textContent = bestScore ? "Best scratch  " + bestScore : "No scratch yet";
+  }
+  function rememberScore(score) {
+    const n = score | 0;
+    if (n > bestScore) {
+      bestScore = n;
+      writeStore("tankworld-best", String(bestScore));
+    }
+    paintBest();
+  }
+  paintBest();
   let screen = "title";
 
   function paintPurse() {
@@ -194,9 +210,14 @@ export function createUi(handlers, wallet) {
     writeStore("tankworld-name", name);
     handlers.start(mode, name, link);
   });
+  $("roll").disabled = false;
   $("pause").addEventListener("click", () => handlers.pause());
   $("resume").addEventListener("click", () => handlers.resume());
   $("quit").addEventListener("click", () => {
+    if (liveWorld) {
+      const me = localTank(liveWorld);
+      if (me) rememberScore(me.score);
+    }
     flushPay();
     handlers.menu();
   });
@@ -205,6 +226,10 @@ export function createUi(handlers, wallet) {
     handlers.respawn();
   });
   $("menu").addEventListener("click", () => {
+    if (liveWorld) {
+      const me = localTank(liveWorld);
+      if (me) rememberScore(me.score);
+    }
     flushPay();
     handlers.menu();
   });
@@ -261,12 +286,18 @@ export function createUi(handlers, wallet) {
   function payParts() {
     const live = liveWorld ? lifeStats(liveWorld) : paySnap;
     const base = paySnap || live;
-    return coinParts({
+    const parts = coinParts({
       score: base.score,
       level: base.level,
       time: base.time,
       kills: Math.max(base.kills | 0, live ? live.kills : 0),
     });
+    const bonus = wallet && wallet.coinBonus ? wallet.coinBonus() : 0;
+    if (bonus > 0) {
+      parts.purse = Math.floor(parts.total * bonus);
+      parts.total += parts.purse;
+    }
+    return parts;
   }
 
   function flushPay() {
@@ -327,6 +358,28 @@ export function createUi(handlers, wallet) {
   let lastClass = "";
   let lastScore = "0";
   let lastFrac = -1;
+  let lastHp = -1;
+  let hpHitUntil = 0;
+  const reduceMq = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  function paintHealth(player, hurt) {
+    if (!hpRead || !player) return;
+    const cur = Math.max(0, Math.round(player.hp));
+    const max = Math.max(1, Math.round(player.maxHp));
+    const text = cur + " / " + max;
+    if (hpRead.textContent !== text) hpRead.textContent = text;
+    const frac = Math.max(0, Math.min(1, player.maxHp > 0 ? player.hp / player.maxHp : 0));
+    hpFill.style.width = Math.round(frac * 100) + "%";
+    hpFill.classList.toggle("mid", frac <= 0.45 && frac > 0.22);
+    hpFill.classList.toggle("low", frac <= 0.22);
+    if (hurt) {
+      hpTick.style.left = Math.round(frac * 100) + "%";
+      hpBar.classList.add("hit");
+      hpHitUntil = performance.now() + (reduceMq.matches ? 220 : 160);
+    } else if (hpBar.classList.contains("hit") && performance.now() > hpHitUntil) {
+      hpBar.classList.remove("hit");
+    }
+  }
 
   function setBanner(kicker, main) {
     bannerKicker.textContent = kicker;
@@ -337,11 +390,8 @@ export function createUi(handlers, wallet) {
 
   function showDeath(world) {
     const run = lifeStats(world);
-    if (run.score > bestScore) {
-      bestScore = run.score;
-      writeStore("tankworld-best", String(bestScore));
-      best.textContent = "Best scratch  " + bestScore;
-    }
+    if (run.score > bestScore) rememberScore(run.score);
+    else paintBest();
     overBy.textContent =
       world.killerKind === "tank"
         ? "Last thing in the way: " + world.killerName + "."
@@ -370,7 +420,10 @@ export function createUi(handlers, wallet) {
       document.body.classList.toggle("playing", phase === "play");
       document.body.classList.toggle("paused", phase === "pause");
       title.hidden = phase !== "title" || stall.isOpen();
-      if (phase === "title") paintPurse();
+      if (phase === "title") {
+        paintBest();
+        paintPurse();
+      }
       hud.hidden = phase !== "play" && phase !== "pause";
       pause.hidden = phase !== "pause";
       lobby.hidden = phase !== "lobby";
@@ -443,6 +496,17 @@ export function createUi(handlers, wallet) {
       }
 
       document.body.classList.toggle("dead", !!world.playerDead);
+      let hurt = false;
+      if (player) {
+        for (let i = 0; i < world.evN; i++) {
+          const e = world.events[i];
+          if (e.type === EV_HURT && e.a === player.index) hurt = true;
+        }
+        if (lastHp >= 0 && player.hp < lastHp - 0.4) hurt = true;
+        if (!player.alive) lastHp = -1;
+        else lastHp = player.hp;
+        paintHealth(player, hurt && player.alive);
+      }
       if (world.playerDead) {
         if (!sawDead) {
           sawDead = true;

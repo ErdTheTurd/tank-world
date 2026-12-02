@@ -138,6 +138,26 @@ function trailStroke(ctx, style, pts) {
       ctx.ellipse(pts[i].x, pts[i].y, 6, 3.4, i * 0.4, 0, Math.PI * 2);
       ctx.fill();
     }
+  } else if (style === "seed") {
+    for (let i = 0; i < pts.length; i++) {
+      ctx.beginPath();
+      ctx.ellipse(pts[i].x, pts[i].y, 4, 2, i, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (style === "tick") {
+    for (let i = 0; i < pts.length; i++) {
+      ctx.beginPath();
+      ctx.moveTo(pts[i].x, pts[i].y - 5);
+      ctx.lineTo(pts[i].x, pts[i].y + 5);
+      ctx.stroke();
+    }
+  } else if (style === "twin") {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y - 3);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y - 3);
+    ctx.moveTo(pts[0].x, pts[0].y + 3);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y + 3);
+    ctx.stroke();
   } else {
     ctx.globalAlpha = 0.8;
     ctx.beginPath();
@@ -175,6 +195,24 @@ function scatterAt(ctx, style, x, y, spread) {
       ctx.lineTo(Math.cos(a) * 18 * s, Math.sin(a) * 18 * s);
       ctx.stroke();
     }
+  } else if (style === "feathers") {
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 4, Math.sin(a) * 4);
+      ctx.quadraticCurveTo(Math.cos(a) * 14 * s, Math.sin(a) * 6 * s, Math.cos(a) * 20 * s, Math.sin(a) * 14 * s);
+      ctx.stroke();
+    }
+  } else if (style === "squares") {
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      ctx.save();
+      ctx.translate(Math.cos(a) * 12 * s, Math.sin(a) * 10 * s);
+      ctx.rotate(a);
+      ctx.fillRect(-4, -4, 8, 8);
+      ctx.strokeRect(-4, -4, 8, 8);
+      ctx.restore();
+    }
   } else if (style === "burst") {
     ctx.globalAlpha = 0.85;
     for (let i = 0; i < 4; i++) {
@@ -199,7 +237,9 @@ function plateAt(ctx, style, x, y) {
   if (style === "banner") drawPlateBack(ctx, 0, 0, w);
   ctx.fillStyle = INK;
   ctx.fillText(label, 0, 0);
-  if (style === "underline" || style === "brackets") drawPlateMark(ctx, style, 0, 0, w);
+  if (style === "underline" || style === "brackets" || style === "nameticks" || style === "namebox" || style === "ribbon") {
+    drawPlateMark(ctx, style, 0, 0, w);
+  }
   ctx.restore();
 }
 
@@ -207,13 +247,13 @@ export function paintThumb(canvas, item) {
   const { ctx, w, h } = fit(canvas);
   const look = emptyLook();
   look[item.slot] = item.id;
-  const tankW = Math.min(h * 0.95, w * 0.36);
+  const tankW = w > 168 ? Math.min(h * 0.92, w * 0.28) : Math.min(h * 0.95, w * 0.36);
   tankAt(ctx, look, tankW * 0.62, h * 0.56, tankW / 78);
   const cx = tankW + (w - tankW) * 0.5;
   const cw = Math.max(28, w - tankW - 8);
   const ch = h - 8;
   if (item.slot === "hull") finishSwatch(ctx, item.id, cx, h * 0.5, cw, ch);
-  else if (item.id === "chevron" || item.id === "tally") barrelClose(ctx, item.id, cx, h * 0.5, cw, ch);
+  else if (item.slot === "decal" && item.id !== "notches") barrelClose(ctx, item.id, cx, h * 0.5, cw, ch);
   else if (item.id === "notches") treadClose(ctx, cx, h * 0.5, cw, ch);
   else if (item.slot === "trail") {
     const pts = [];
@@ -283,4 +323,123 @@ export function paintStage(canvas, item, equipped, time, still) {
       shellAt(ctx, head.x, head.y, turret);
     }
   }
+}
+
+function inkIcon(ctx, id) {
+  ctx.strokeStyle = INK;
+  ctx.fillStyle = INK;
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  if (id === "hp") {
+    ctx.strokeRect(6, 10, 20, 12);
+    ctx.beginPath();
+    ctx.moveTo(8, 10);
+    ctx.lineTo(16, 4);
+    ctx.lineTo(26, 10);
+    ctx.stroke();
+  } else if (id === "regen") {
+    ctx.beginPath();
+    ctx.moveTo(16, 6);
+    ctx.quadraticCurveTo(10, 16, 16, 26);
+    ctx.quadraticCurveTo(22, 16, 16, 6);
+    ctx.stroke();
+  } else if (id === "dmg") {
+    ctx.beginPath();
+    ctx.ellipse(18, 16, 8, 3.2, 0.4, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(8, 18);
+    ctx.lineTo(4, 16);
+    ctx.lineTo(8, 14);
+    ctx.stroke();
+  } else if (id === "reload") {
+    ctx.beginPath();
+    ctx.arc(16, 16, 8, 0.4, Math.PI * 1.7);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(22, 8);
+    ctx.lineTo(24, 14);
+    ctx.lineTo(18, 12);
+    ctx.stroke();
+  } else if (id === "move") {
+    ctx.beginPath();
+    ctx.moveTo(6, 12);
+    ctx.lineTo(26, 12);
+    ctx.moveTo(6, 20);
+    ctx.lineTo(26, 20);
+    ctx.moveTo(10, 9);
+    ctx.lineTo(10, 23);
+    ctx.moveTo(18, 9);
+    ctx.lineTo(18, 23);
+    ctx.stroke();
+  } else if (id === "xp") {
+    ctx.beginPath();
+    ctx.moveTo(16, 6);
+    ctx.lineTo(16, 26);
+    ctx.moveTo(8, 16);
+    ctx.lineTo(24, 16);
+    ctx.stroke();
+  } else if (id === "coins") {
+    ctx.beginPath();
+    ctx.arc(16, 16, 8, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(13, 12);
+    ctx.lineTo(19, 20);
+    ctx.moveTo(16, 11);
+    ctx.lineTo(16, 21);
+    ctx.stroke();
+  } else if (id === "start") {
+    ctx.beginPath();
+    ctx.moveTo(7, 22);
+    ctx.lineTo(13, 14);
+    ctx.lineTo(19, 18);
+    ctx.lineTo(26, 8);
+    ctx.stroke();
+  } else if (id === "bubble") {
+    ctx.beginPath();
+    ctx.arc(16, 16, 9, 0.3, Math.PI * 1.8);
+    ctx.stroke();
+  } else if (id === "study") {
+    ctx.beginPath();
+    ctx.moveTo(8, 12);
+    ctx.lineTo(24, 12);
+    ctx.moveTo(8, 20);
+    ctx.lineTo(24, 20);
+    ctx.stroke();
+  } else if (id === "spare") {
+    ctx.strokeRect(6, 12, 12, 10);
+    ctx.strokeRect(14, 8, 12, 10);
+  } else if (id === "magnet") {
+    ctx.beginPath();
+    ctx.arc(16, 14, 7, Math.PI * 0.1, Math.PI * 0.9, true);
+    ctx.moveTo(9, 14);
+    ctx.lineTo(9, 22);
+    ctx.moveTo(23, 14);
+    ctx.lineTo(23, 22);
+    ctx.stroke();
+  } else if (id === "quill") {
+    ctx.beginPath();
+    ctx.moveTo(8, 22);
+    ctx.lineTo(24, 8);
+    ctx.moveTo(24, 8);
+    ctx.lineTo(20, 10);
+    ctx.lineTo(22, 14);
+    ctx.stroke();
+  } else if (id === "stamp") {
+    ctx.strokeRect(8, 8, 16, 16);
+    ctx.beginPath();
+    ctx.moveTo(12, 16);
+    ctx.lineTo(20, 16);
+    ctx.stroke();
+  }
+}
+
+export function paintPerkIcon(canvas, id) {
+  const { ctx, w, h } = fit(canvas);
+  ctx.save();
+  ctx.translate((w - 32) / 2, (h - 32) / 2);
+  inkIcon(ctx, id);
+  ctx.restore();
 }
