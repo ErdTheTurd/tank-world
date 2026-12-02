@@ -124,9 +124,18 @@ export function createUi(handlers) {
   const lobby = $("lobby");
   const lobbyList = $("lobby-list");
   const lobbyTimer = $("lobby-timer");
+  const join = $("join");
+  const joinTitle = $("join-title");
+  const joinCopy = $("join-copy");
+  const joinFill = $("join-fill");
   const toast = $("toast");
   $("start-now").addEventListener("click", () => handlers.startNow());
   $("lobby-leave").addEventListener("click", () => handlers.menu());
+  $("join-cancel").addEventListener("click", () => handlers.cancelJoin());
+  board.addEventListener("click", () => {
+    if (!document.body.classList.contains("portrait")) return;
+    board.classList.toggle("open");
+  });
   const overBy = $("over-by");
   const overScore = $("over-score");
   const overLevel = $("over-level");
@@ -241,11 +250,23 @@ export function createUi(handlers) {
       document.body.classList.toggle("playing", phase === "play");
       document.body.classList.toggle("paused", phase === "pause");
       title.hidden = phase !== "title";
-      hud.hidden = phase === "title" || phase === "lobby" || phase === "connecting";
+      hud.hidden = phase !== "play" && phase !== "pause";
       pause.hidden = phase !== "pause";
       lobby.hidden = phase !== "lobby";
+      join.hidden = phase !== "connecting";
       if (phase !== "play") choice.hidden = true;
-      if (phase === "title" || phase === "pause" || phase === "lobby") over.hidden = true;
+      if (phase === "title" || phase === "pause" || phase === "lobby" || phase === "connecting") over.hidden = true;
+    },
+    showJoin(titleText, copy, frac) {
+      joinTitle.textContent = titleText;
+      joinCopy.textContent = copy;
+      const pct = Math.max(0, Math.min(1, frac || 0));
+      joinFill.style.width = Math.round(pct * 100) + "%";
+    },
+    setLayout(flags) {
+      document.body.classList.toggle("portrait", !!flags.portrait);
+      document.body.classList.toggle("short", !!flags.short);
+      if (!flags.portrait) board.classList.remove("open");
     },
     notice(text) {
       toast.textContent = text;
@@ -343,7 +364,8 @@ export function createUi(handlers) {
           ? "Spend the scrap before you leak. Keys 1–8, or tap a ticket."
           : "Each level hands you one scrap. The tickets wait until then.";
       upgrades.classList.toggle("locked", player.points <= 0);
-      upgrades.hidden = false;
+      const portrait = document.body.classList.contains("portrait");
+      upgrades.hidden = portrait && player.points <= 0;
       for (let i = 0; i < statButtons.length; i++) {
         const b = statButtons[i];
         const have = player.stat[i];

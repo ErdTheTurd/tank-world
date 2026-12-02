@@ -135,6 +135,9 @@ function makeTank(index) {
     aimJitter: 0.1,
     fleeAt: 0.35,
     invuln: 0,
+    holdFire: 0,
+    roused: -1,
+    clips: 0,
     chooseIn: 0,
     deadTimer: 0,
   };
@@ -292,14 +295,14 @@ export function createWorld(opts) {
     auto: false,
     player: true,
   });
-  if (world.mode === "teams") findHalfSpot(world, 0, 80);
-  else findSpot(world, 90, true);
+  findQuietSpot(world, world.mode === "teams" ? 80 : 90, 0);
   player.x = world.spotX;
   player.y = world.spotY;
   player.aimX = player.x + 180;
   player.aimY = player.y;
   player.alive = true;
-  player.invuln = 10;
+  player.invuln = 9.5;
+  player.roused = -1;
   world.online = !!options.online;
   world.localSid = options.sessionId || "";
   if (world.online) {
@@ -320,11 +323,16 @@ export function createWorld(opts) {
       auto: true,
       player: false,
     });
-    if (world.mode === "teams") findHalfSpot(world, team, 140);
-    else findSpot(world, 160);
+    const far = world.mode === "teams" ? (team === player.team ? 340 : 980) : 1480;
+    if (!findQuietSpot(world, far, team)) {
+      if (world.mode === "teams") findHalfSpot(world, team, 140);
+      else findSpot(world, 160);
+    }
     bot.x = world.spotX;
     bot.y = world.spotY;
-    separateFromPlayer(world, bot, 1040);
+    separateFromPlayer(world, bot, far);
+    bot.holdFire = 2.4;
+    bot.roused = -1;
     bot.wanderX = bot.x;
     bot.wanderY = bot.y;
     bot.turret = world.rand() * Math.PI * 2;
@@ -363,6 +371,9 @@ function bootTank(world, tank, spec) {
   tank.stat.fill(0);
   tank.scripted = false;
   tank.deadTimer = 0;
+  tank.holdFire = spec.auto ? 2.4 : 0;
+  tank.roused = -1;
+  tank.clips = 0;
   tank.mode = "wander";
   tank.targetKind = "";
   if (spec.auto && spec.level > 1) {
@@ -543,10 +554,29 @@ function spotOk(world, x, y, clearance) {
     if (!s.alive) continue;
     const dx = s.x - x;
     const dy = s.y - y;
-    const need = clearance * 0.45 + s.r;
-    if (dx * dx + dy * dy < need * need && dx * dx + dy * dy < c2) return false;
+    const touch = s.r + 28;
+    if (dx * dx + dy * dy < touch * touch) return false;
   }
   return true;
+}
+
+function findQuietSpot(world, minDist, team) {
+  const mid = ARENA / 2;
+  for (let i = 0; i < 48; i++) {
+    let x;
+    const y = 220 + world.rand() * (ARENA - 440);
+    if (world.mode === "teams") {
+      x = team === 0 ? 180 + world.rand() * (mid - 380) : mid + 200 + world.rand() * (mid - 380);
+    } else {
+      x = 180 + world.rand() * (ARENA - 360);
+    }
+    if (spotOk(world, x, y, minDist)) {
+      world.spotX = x;
+      world.spotY = y;
+      return true;
+    }
+  }
+  return false;
 }
 
 function findHalfSpot(world, team, clearance) {
@@ -566,19 +596,28 @@ function findHalfSpot(world, team, clearance) {
 
 function separateFromPlayer(world, tank, minDist) {
   const p = world.tanks[0];
-  let dx = tank.x - p.x;
-  let dy = tank.y - p.y;
-  const d = Math.hypot(dx, dy) || 1;
-  if (d >= minDist) return;
-  dx /= d;
-  dy /= d;
-  tank.x = clamp(p.x + dx * minDist, 180, ARENA - 180);
-  tank.y = clamp(p.y + dy * minDist, 180, ARENA - 180);
-  if (world.mode === "teams") {
-    const mid = ARENA / 2;
-    if (tank.team === 0) tank.x = Math.min(tank.x, mid - 80);
-    else tank.x = Math.max(tank.x, mid + 80);
+  let bestX = tank.x;
+  let bestY = tank.y;
+  let bestD = Math.hypot(tank.x - p.x, tank.y - p.y);
+  if (bestD >= minDist) return;
+  for (let k = 0; k < 20; k++) {
+    const a = (k / 20) * Math.PI * 2 + tank.index;
+    let x = clamp(p.x + Math.cos(a) * minDist, 180, ARENA - 180);
+    let y = clamp(p.y + Math.sin(a) * minDist, 180, ARENA - 180);
+    if (world.mode === "teams") {
+      const mid = ARENA / 2;
+      if (tank.team === 0) x = Math.min(x, mid - 80);
+      else x = Math.max(x, mid + 80);
+    }
+    const d = Math.hypot(x - p.x, y - p.y);
+    if (d > bestD) {
+      bestD = d;
+      bestX = x;
+      bestY = y;
+    }
   }
+  tank.x = bestX;
+  tank.y = bestY;
 }
 
 function findSpot(world, clearance, centered) {
@@ -715,6 +754,19 @@ function killTank(world, tank, killer, shapeType) {
 
 function hurtTank(world, tank, amount, killer, shapeType) {
   if (!tank.alive || tank.invuln > 0 || amount <= 0) return;
+  if (killer >= 0 && tank.isBot) {
+    const src = world.tanks[killer];
+    if (src && !src.isBot) {
+      const dx = src.x - tank.x;
+      const dy = src.y - tank.y;
+      const d2 = dx * dx + dy * dy;
+      if (world.time >= 90 || d2 < 300 * 300) tank.roused = killer;
+      else if (d2 < 520 * 520) {
+        tank.clips += 1;
+        if (tank.clips >= 3) tank.roused = killer;
+      }
+    }
+  }
   tank.hp -= amount;
   pushEvent(world, EV_HURT, tank.x, tank.y, tank.index, amount);
   if (tank.hp <= 0) killTank(world, tank, killer, shapeType || 0);
@@ -1265,6 +1317,9 @@ function respawnBot(world, tank) {
   tank.y = world.spotY;
   tank.alive = true;
   tank.invuln = 1.3;
+  tank.holdFire = 2.2;
+  tank.roused = -1;
+  tank.clips = 0;
   tank.think = 0.2;
 }
 
@@ -1291,8 +1346,10 @@ function respawnPlayer(world) {
   tank.hp = tank.maxHp;
   resetCds(tank);
   releaseDrones(world, tank);
-  if (world.mode === "teams") findHalfSpot(world, tank.team, 100);
-  else findSpot(world, 200, true);
+  if (!findQuietSpot(world, world.mode === "teams" ? 520 : 1100, tank.team)) {
+    if (world.mode === "teams") findHalfSpot(world, tank.team, 160);
+    else findSpot(world, 280, true);
+  }
   tank.x = world.spotX;
   tank.y = world.spotY;
   tank.aimX = tank.x + 160;
@@ -1300,7 +1357,9 @@ function respawnPlayer(world) {
   tank.turret = 0;
   tank.body = 0;
   tank.alive = true;
-  tank.invuln = 10;
+  tank.invuln = 9.5;
+  tank.roused = -1;
+  tank.clips = 0;
   tank.gen += 1;
   tank.name = name;
   world.playerDead = false;
@@ -1353,6 +1412,16 @@ function markBots(world) {
     if (!t.isBot) continue;
     if (t.name.indexOf("[BOT]") < 0) t.name = t.name + " [BOT]";
   }
+}
+
+export function armOnline(world, sid) {
+  world.online = true;
+  world.localSid = sid;
+  const me = world.tanks[0];
+  me.sessionId = sid;
+  me.isPlayer = true;
+  me.isBot = false;
+  markBots(world);
 }
 
 export function localTank(world) {
@@ -1473,7 +1542,9 @@ function respawnHuman(world, tank) {
   tank.aimX = tank.x + 160;
   tank.aimY = tank.y;
   tank.alive = true;
-  tank.invuln = 10;
+  tank.invuln = 9.5;
+  tank.roused = -1;
+  tank.clips = 0;
   tank.gen += 1;
   tank.sessionId = sid;
   tank.name = name;

@@ -152,7 +152,7 @@ export function createSession(hooks) {
       self.inbox[payload.s] = box;
     });
     ch.on("broadcast", { event: "lobby" }, ({ payload }) => {
-      if (!payload || self.hostSid === self.sid) return;
+      if (!payload || self.channel !== ch || self.hostSid === self.sid) return;
       if (self.hostSid && payload.h !== self.hostSid) return;
       self.phase = payload.phase;
       self.startsAt = payload.startsAt || 0;
@@ -186,21 +186,36 @@ export function createSession(hooks) {
     });
     const first = wire(ch);
     const ok = await subscribe(ch, 5000);
-    if (!ok) {
+    if (!ok || self.abandoned) {
       await supabase().removeChannel(ch);
+      if (self.abandoned) return false;
       throw new Error("subscribe failed");
     }
-    await Promise.race([first, delay(600)]);
+    self.hooks.onProgress?.({
+      title: "Joining…",
+      copy: "Putting your name on the list.",
+      frac: 0.62,
+    });
+    await Promise.race([first, delay(280)]);
+    if (self.abandoned) {
+      await supabase().removeChannel(ch);
+      return false;
+    }
     if (Object.keys(ch.presenceState()).length >= ROOM_CAPACITY) {
       await supabase().removeChannel(ch);
       return false;
     }
     const status = await ch.track({ sid: self.sid, name, joinedAt: self.joinedAt });
-    if (status !== "ok") {
+    if (status !== "ok" || self.abandoned) {
       await supabase().removeChannel(ch);
+      if (self.abandoned) return false;
       throw new Error("track failed");
     }
-    await delay(250);
+    await delay(40);
+    if (self.abandoned) {
+      await supabase().removeChannel(ch);
+      return false;
+    }
     self.channel = ch;
     self.roomId = roomId;
     self.mode = mode;
@@ -218,15 +233,23 @@ export function createSession(hooks) {
     self.name = name;
     const deadline = Date.now() + JOIN_TIMEOUT_MS;
     const ids = fixedRoom ? [fixedRoom] : range(1, ROOM_POOL);
-    for (const id of ids) {
-      if (Date.now() > deadline) break;
-      const joined = await openRoom(self.mode, id, name);
+    for (let n = 0; n < ids.length; n++) {
+      if (self.abandoned || Date.now() > deadline) break;
+      self.hooks.onProgress?.({
+        title: "Finding a room…",
+        copy: n === 0 ? "Looking for a scrap of paper with space on it." : "That one filled. Trying another.",
+        frac: 0.18 + (n / ids.length) * 0.4,
+      });
+      const joined = await openRoom(self.mode, ids[n], name);
       if (joined) return self.roomId;
     }
     throw new Error("no room");
   };
 
+  self.abandoned = false;
+
   self.leave = async () => {
+    self.abandoned = true;
     const ch = self.channel;
     self.channel = null;
     self.present = new Map();

@@ -369,12 +369,21 @@ function drawOneTank(ctx, view, tank, time) {
   ctx.restore();
 
   if (tank.invuln > 0) {
-    ctx.globalAlpha = 0.45 + Math.sin(time * 18) * (view.reduce ? 0 : 0.2);
+    const n = 8;
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([4, 5]);
+    ctx.lineWidth = 1.25;
+    ctx.globalAlpha = view.reduce ? 0.75 : 0.62;
+    for (let k = 0; k < n; k++) {
+      const a = (view.reduce ? 0.4 : time * 1.6) + (k / n) * Math.PI * 2;
+      const rad = tank.r + 9;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * (rad * 0.92));
+      ctx.lineTo(Math.cos(a + 0.42) * (rad + 8), Math.sin(a + 0.42) * (rad * 0.92 + 8));
+      ctx.stroke();
+    }
+    ctx.setLineDash([3, 6]);
     ctx.beginPath();
-    ctx.arc(0, 0, tank.r + 8, 0, Math.PI * 2);
+    ctx.arc(0, 0, tank.r + 14, time * 0.7, time * 0.7 + Math.PI * 1.35);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.globalAlpha = 1;
@@ -422,10 +431,20 @@ function drawOneTank(ctx, view, tank, time) {
 
 function drawMinimap(ctx, view, world) {
   const touch = view.sticks && view.sticks.on;
-  const compact = view.h < 520;
-  const s = compact ? 62 : touch ? 78 : 148;
-  const x = touch ? 10 : view.w - s - 18;
-  const y = touch ? view.h - s - (compact ? 78 : 108) : view.h - s - 16;
+  const portrait = view.h > view.w && view.w <= 720;
+  const compact = view.h <= 520;
+  let s = compact ? 58 : touch ? 78 : 148;
+  let x = view.w - s - 18;
+  let y = view.h - s - 16;
+  if (portrait) {
+    s = 68;
+    x = 10;
+    y = 96;
+  } else if (touch) {
+    s = compact ? 54 : 72;
+    x = 10;
+    y = compact ? 58 : 72;
+  }
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(-0.02);
@@ -699,7 +718,6 @@ export function drawWorld(ctx, view, world, dt) {
   for (let i = 0; i < world.tankN; i++) {
     const t = world.tanks[i];
     if (!t.alive || !inView(view, t.x, t.y, 80)) continue;
-    if (t.invuln > 0 && !view.reduce && Math.sin(time * 22) > 0.35) ctx.globalAlpha = 0.65;
     drawOneTank(ctx, view, t, time);
     ctx.globalAlpha = 1;
   }
@@ -712,8 +730,10 @@ export function drawWorld(ctx, view, world, dt) {
   drawMinimap(ctx, view, world);
   if (view.showCross && view.mx >= 0) drawCross(ctx, view.mx, view.my);
   if (view.sticks && view.sticks.on) {
-    drawStick(ctx, view.sticks.left, 78, view.h - 86, "roll");
-    drawStick(ctx, view.sticks.right, view.w - 78, view.h - 86, "aim");
+    const portrait = view.h > view.w && view.w <= 720;
+    const lift = portrait ? 78 : 86;
+    drawStick(ctx, view.sticks.left, 72, view.h - lift, "roll");
+    drawStick(ctx, view.sticks.right, view.w - 72, view.h - lift, "aim");
   }
   if (view.showFps) {
     ctx.fillStyle = INK;

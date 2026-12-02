@@ -270,7 +270,11 @@ input::placeholder { color: rgba(36, 28, 21, 0.35); }
   pointer-events: auto;
 }
 #upgrades[hidden] { display: none !important; }
-#stat-row { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; }
+#stat-row { display: flex; flex-wrap: nowrap; gap: 6px; overflow: hidden; }
+#join .bar { margin: 4px 0 14px; }
+#join-fill { height: 100%; width: 0; background: var(--moss); }
+#board { cursor: default; }
+body.portrait #board { cursor: pointer; }
 .stat {
   pointer-events: auto;
   min-width: 68px;
@@ -521,6 +525,11 @@ input::placeholder { color: rgba(36, 28, 21, 0.35); }
 }
 
 @media (max-height: 560px) {
+  #title { overflow: auto; }
+  .mast { align-self: start; padding: 10px 18px 12px 40px; }
+  h1 { font-size: 40px; }
+  .lede, .howto { display: none; }
+  input[type="text"], input:not([type]) { font-size: 22px; margin-bottom: 8px; }
   #choice { top: 4px; }
   .card { width: 150px; min-height: 0; padding: 4px 6px 6px; }
   .fig { height: 52px; }
@@ -546,23 +555,90 @@ input::placeholder { color: rgba(36, 28, 21, 0.35); }
   .card { width: min(220px, 86vw); }
 }
 @media (orientation: portrait) and (max-width: 700px) {
-  body.playing #turn-hint { display: block; top: auto; bottom: 64px; }
-  .ticket-hint { display: none; }
-  #xp { top: 8px; width: min(200px, 54vw); }
-  #board { top: 8px; width: 148px; }
-  #board li, #board li.head { font-size: 11px; }
-  body.touch #upgrades { top: 64px; width: calc(100vw - 12px); }
+  body.playing #turn-hint { display: block; }
 }
 
-body.touch #upgrades {
-  left: max(10px, env(safe-area-inset-left));
-  right: auto;
-  top: calc(max(12px, env(safe-area-inset-top)) + 58px);
-  bottom: auto;
-  transform: none;
-  width: min(720px, calc(100vw - 24px));
+body.portrait.playing #turn-hint { display: none; }
+body.portrait #xp,
+body.portrait #board {
+  top: calc(max(8px, env(safe-area-inset-top)) + 16px);
 }
-body.touch .tools {
+body.portrait #xp { width: min(186px, 50vw); padding: 4px 8px; }
+body.portrait #lvl { font-size: 22px; }
+body.portrait #board {
+  width: 136px;
+  padding: 4px 6px 6px;
+  max-height: none;
+}
+body.portrait #board li,
+body.portrait #board li.head { font-size: 11px; }
+body.portrait #board:not(.open) li:nth-child(n + 5) { display: none; }
+body.portrait #board:not(.open) li.head::after {
+  content: " · tap";
+  font-family: var(--text);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--ink-soft);
+}
+body.portrait #board.open {
+  width: min(220px, 70vw);
+  max-height: 46vh;
+  overflow: auto;
+  z-index: 5;
+}
+body.portrait .ticket-hint { display: none; }
+body.portrait #upgrades {
+  left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right));
+  top: auto;
+  bottom: calc(max(8px, env(safe-area-inset-bottom)) + 168px);
+  transform: none;
+  width: auto;
+}
+body.portrait #stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  overflow: visible;
+}
+body.portrait .stat { min-width: 0; min-height: 46px; padding: 2px 3px; }
+body.portrait .stat .nm { font-size: 11px; }
+body.portrait .stat .key { font-size: 14px; }
+body.portrait .tools {
+  left: 50%;
+  right: auto;
+  width: max-content;
+  max-width: calc(100vw - 168px);
+  bottom: calc(max(8px, env(safe-area-inset-bottom)) + 118px);
+  transform: translateX(-50%);
+  gap: 4px;
+}
+body.portrait .tools button { padding: 4px 7px; font-size: 12px; }
+body.portrait .zone { top: 46%; }
+
+body.short #stat-row { overflow: hidden; gap: 4px; }
+body.short .stat { min-width: 0; flex: 1 1 0; }
+body.short .tools {
+  left: 50%;
+  bottom: max(6px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+}
+body.short #upgrades {
+  left: 50%;
+  right: auto;
+  top: auto;
+  bottom: calc(max(6px, env(safe-area-inset-bottom)) + 36px);
+  transform: translateX(-50%);
+  width: min(500px, calc(100vw - 300px));
+}
+
+body.touch:not(.portrait):not(.short) #upgrades {
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+  width: auto;
+}
+body.touch:not(.portrait):not(.short) .tools {
   left: 50%;
   right: auto;
   bottom: max(8px, env(safe-area-inset-bottom));
@@ -572,7 +648,8 @@ body.dead #banner,
 body.dead #choice,
 body.dead #toast,
 body.dead #upgrades { display: none !important; }
-body.touch .stat { min-width: 72px; min-height: 64px; }
+body.touch:not(.short):not(.portrait) .stat { min-width: 72px; min-height: 64px; }
+body.short .stat { min-width: 0; min-height: 36px; }
 body.touch .card { min-height: 150px; }
 body.touch #toast { bottom: auto; top: 42%; }
 

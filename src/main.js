@@ -1,4 +1,4 @@
-import { blankCmd, claimSlot, createWorld, debugAward, debugKill, localTank, releaseSlot, step } from "./sim/world.js";
+import { armOnline, blankCmd, claimSlot, createWorld, debugAward, debugKill, localTank, releaseSlot, step } from "./sim/world.js";
 import { createInput } from "./input.js";
 import { createUi } from "./ui.js";
 import { createView, drawTitlePlate, drawWorld, eatEvents, screenToWorld } from "./render/view.js";
@@ -30,6 +30,8 @@ let olderPose = null;
 let newerPose = null;
 const STEP = 1 / 60;
 const params = new URLSearchParams(location.search);
+const netReady = import("./net/session.js");
+let joinGen = 0;
 
 function solo(mode, name) {
   leaveOnline();
@@ -58,21 +60,26 @@ function leaveOnline() {
 function ensureMatch() {
   if (!session) return;
   if (session.isHost()) {
-    if (!world || clientView) {
-      if (clientView) {
-        world = clientView;
-        clientView = null;
-      } else {
-        world = createWorld({
-          mode: session.mode,
-          name: session.name,
-          seed: (Math.random() * 0x7fffffff) | 0,
-          online: true,
-          sessionId: session.sid,
-        });
-      }
-      view.camX = localTank(world).x;
-      view.camY = localTank(world).y;
+    if (clientView) {
+      world = clientView;
+      clientView = null;
+      world.online = true;
+      world.localSid = session.sid;
+    } else if (!world) {
+      world = createWorld({
+        mode: session.mode,
+        name: session.name,
+        seed: (Math.random() * 0x7fffffff) | 0,
+        online: true,
+        sessionId: session.sid,
+      });
+    } else {
+      armOnline(world, session.sid);
+    }
+    const me = localTank(world);
+    if (me) {
+      view.camX = me.x;
+      view.camY = me.y;
     }
     hosting = true;
     phase = "play";
@@ -90,20 +97,31 @@ function ensureMatch() {
 }
 
 async function playOnline(mode, name) {
+  const gen = ++joinGen;
   leaveOnline();
+  world = createWorld({ mode, name, seed: (Math.random() * 0x7fffffff) | 0 });
+  view.camX = world.tanks[0].x;
+  view.camY = world.tanks[0].y;
   phase = "connecting";
-  ui.setPhase("title");
-  ui.notice("Finding a room…");
+  acc = 0;
+  ui.setPhase("connecting");
+  ui.showJoin("Finding a room…", "The paper is already down.", 0.12);
   let createSession;
   try {
-    ({ createSession } = await import("./net/session.js"));
+    ({ createSession } = await netReady);
   } catch (err) {
+    if (gen !== joinGen) return;
     ui.notice("Online is unavailable. Rolling out alone.");
     solo(mode, name);
     return;
   }
+  if (gen !== joinGen) return;
   const fixed = params.get("room");
   session = createSession({
+    onProgress(info) {
+      if (gen !== joinGen || phase !== "connecting") return;
+      ui.showJoin(info.title, info.copy, info.frac);
+    },
     onPresence(ev) {
       if (!session) return;
       if (hosting && world) {
@@ -150,7 +168,7 @@ async function playOnline(mode, name) {
       ensureMatch();
     },
     onSnap(msg) {
-      if (!session || hosting) return;
+      if (!session || hosting || !session.channel) return;
       if (!clientView) {
         clientView = createWorld({
           mode: session.mode,
@@ -172,18 +190,23 @@ async function playOnline(mode, name) {
       }
     },
     onOverfill() {
-      ui.notice("That room filled. Trying another…");
+      if (gen !== joinGen) return;
+      ui.showJoin("Finding a room…", "That one filled. Trying another.", 0.4);
     },
   });
   try {
     await session.quickPlay(mode, name, fixed || undefined);
   } catch (err) {
+    if (gen !== joinGen) return;
     leaveOnline();
     ui.notice("Online is unavailable. Rolling out alone.");
     solo(mode, name);
     return;
   }
-  ui.notice("");
+  if (gen !== joinGen) {
+    leaveOnline();
+    return;
+  }
   if (phase === "play") return;
   if (session.isHost()) session.beginLobby();
   phase = "lobby";
@@ -196,6 +219,13 @@ const ui = createUi({
     audioResume();
     if (link === "online") playOnline(mode, name);
     else solo(mode, name);
+  },
+  cancelJoin() {
+    joinGen++;
+    leaveOnline();
+    phase = "title";
+    world = null;
+    ui.setPhase("title");
   },
   startNow() {
     if (session) session.requestStart();
@@ -298,6 +328,7 @@ function frame(now) {
   fit();
   const touch = touchLayout();
   ui.setTouch(touch);
+  ui.setLayout({ portrait: view.h > view.w && view.w <= 720, short: view.h <= 520 });
   document.getElementById("zones").hidden = !touch;
 
   if (input.takePause() && !session) {
@@ -316,7 +347,8 @@ function frame(now) {
     ui.showLobby(session.info());
   }
 
-  if (phase === "play" && world) {
+  const live = world && (phase === "play" || phase === "connecting" || phase === "lobby");
+  if (live) {
     input.sample(cmd, (sx, sy, out) => screenToWorld(view, sx, sy, out));
     const player = localTank(world);
     if (cmd._stick && player) {
@@ -324,7 +356,7 @@ function frame(now) {
       cmd.aimX = player.x + (cmd._stickX / m) * 320;
       cmd.aimY = player.y + (cmd._stickY / m) * 320;
     }
-    const simHere = !session || hosting;
+    const simHere = phase === "connecting" || phase === "lobby" || !session || hosting;
     if (simHere) {
       if (session) world.inbox = session.inbox;
       if (player && player.alive) world.time += dt;
@@ -349,7 +381,7 @@ function frame(now) {
       blendPoses(clientView, olderPose, newerPose, f, now, cmd);
       world = clientView;
     }
-    ui.sync(world, dt);
+    if (phase === "play" || phase === "pause") ui.sync(world, dt);
   } else if (phase === "pause" && world) {
     ui.sync(world, dt);
   }
@@ -377,7 +409,7 @@ function frame(now) {
     view.sticks = null;
   }
 
-  if (phase === "title" || phase === "lobby" || phase === "connecting" || !world) {
+  if (!world || phase === "title") {
     const stage = document.getElementById("title-stage");
     const rect = stage.getBoundingClientRect();
     drawTitlePlate(ctx, view, rect, now / 1000);
