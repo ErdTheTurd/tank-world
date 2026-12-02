@@ -135,6 +135,8 @@ export function eatEvents(world, view) {
       }
     } else if (e.type === EV_LEVEL && player && e.a === player.index) {
       view.shake = Math.min(5, view.shake + 2);
+      if (!view.hpShow) view.hpShow = new Float32Array(16);
+      view.hpShow[player.index] = 2.2;
     } else if (e.type === EV_XP && player && e.a === player.index) {
       spawn(view, 3, e.x, e.y - 10, 0, -28, 0.7, e.b, 2);
     }
@@ -448,8 +450,22 @@ function drawOneTank(ctx, view, tank, time) {
   ctx.fillStyle = hp > 0.45 ? paint.fill : hp > 0.22 ? "#c4893e" : RUST;
   ctx.fillRect(tank.x - barW / 2, by, barW * hp, 4);
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = flash > 0.08 && !view.reduce ? 2.4 : 1;
   ctx.strokeRect(tank.x - barW / 2 + 0.5, by + 0.5, barW, 4);
+  if (flash > 0.08 && !view.reduce) {
+    const tip = tank.x - barW / 2 + barW * hp;
+    ctx.beginPath();
+    ctx.moveTo(tip, by - 3);
+    ctx.lineTo(tip, by + 7);
+    ctx.stroke();
+  }
+  if (view.hpShow && tank.isPlayer && view.hpShow[tank.index] > 0) {
+    ctx.font = '700 11px "Atkinson TW", sans-serif';
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = INK;
+    ctx.fillText(String(Math.round(tank.maxHp)), tank.x + barW / 2 + 6, by + 2);
+  }
   const label = tank.name + "  " + tank.level;
   ctx.font = '600 12px "Atkinson TW", sans-serif';
   ctx.textAlign = "center";
@@ -725,6 +741,10 @@ function noteDeaths(view, world) {
       else burst(view, 2, t.x, t.y, view.reduce ? 4 : 9, 110, 0.6, 5, 1);
       if (t.isPlayer) view.shake = view.reduce ? 0 : 9;
     }
+    if (!view.wasAlive[i] && alive && t.isPlayer) {
+      if (!view.hpShow) view.hpShow = new Float32Array(16);
+      view.hpShow[i] = 2.2;
+    }
     view.wasAlive[i] = alive;
   }
 }
@@ -742,6 +762,11 @@ export function drawWorld(ctx, view, world, dt) {
   tickParticles(view, dt);
   for (let i = 0; i < view.tankFlash.length; i++) {
     if (view.tankFlash[i] > 0) view.tankFlash[i] = Math.max(0, view.tankFlash[i] - dt * 6);
+  }
+  if (view.hpShow) {
+    for (let i = 0; i < view.hpShow.length; i++) {
+      if (view.hpShow[i] > 0) view.hpShow[i] = Math.max(0, view.hpShow[i] - dt);
+    }
   }
   for (let i = 0; i < world.shapeN; i++) {
     if (view.shapeFlash[i] > 0) view.shapeFlash[i] = Math.max(0, view.shapeFlash[i] - dt * 3.2);
