@@ -252,7 +252,7 @@ export function createUi(handlers, wallet) {
     return {
       score: me ? me.score | 0 : 0,
       level: me ? me.level | 0 || 1 : 1,
-      time: world.time || 0,
+      time: me && Number.isFinite(me._lifeT) ? me._lifeT : 0,
       kills: me ? me.kills | 0 : 0,
       classId: me && me.classId ? me.classId : "scuff",
     };
@@ -275,6 +275,7 @@ export function createUi(handlers, wallet) {
     const add = parts.total - payGranted;
     if (add > 0 && wallet) wallet.addCoins(add);
     payGranted = Math.max(payGranted, parts.total);
+    paySnap = null;
     payToken++;
     if (overCoins) overCoins.textContent = String(parts.total);
     paintPurse();

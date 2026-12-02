@@ -24,7 +24,12 @@ function fresh() {
 }
 
 function safeInt(n) {
-  const v = typeof n === "string" ? Number(n.trim()) : Number(n);
+  let v = NaN;
+  if (typeof n === "number") v = n;
+  else if (typeof n === "string") {
+    const t = n.trim();
+    if (t) v = Number(t);
+  }
   if (!Number.isFinite(v) || v <= 0) return 0;
   return Math.min(COIN_CAP, Math.floor(v));
 }

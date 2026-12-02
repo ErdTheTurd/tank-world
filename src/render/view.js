@@ -376,7 +376,7 @@ function drawOneTank(ctx, view, tank, time) {
   const barrels = cls.barrels;
   for (let i = 0; i < barrels.length; i++) {
     drawBarrel(ctx, barrels[i], tank.recoil);
-    if (look.decal === "chevron" || look.decal === "tally") drawDecal(ctx, look.decal, barrels[i]);
+    if (look.decal === "chevron" || look.decal === "tally") drawDecal(ctx, look.decal, barrels[i], tank.recoil);
   }
   ctx.restore();
 
@@ -883,8 +883,9 @@ export function drawTitlePlate(ctx, view, rect, time) {
   ctx.rotate(view.reduce ? 0.2 : Math.sin(time * 0.6) * 0.35);
   drawTurret(ctx, paint, 2, 0);
   const showBarrel = CLASSES.scuff.barrels[0];
-  drawBarrel(ctx, showBarrel, view.reduce ? 0 : Math.max(0, Math.sin(time * 2.2)));
-  if (mine.decal === "chevron" || mine.decal === "tally") drawDecal(ctx, mine.decal, showBarrel);
+  const showKick = view.reduce ? 0 : Math.max(0, Math.sin(time * 2.2));
+  drawBarrel(ctx, showBarrel, showKick);
+  if (mine.decal === "chevron" || mine.decal === "tally") drawDecal(ctx, mine.decal, showBarrel, showKick);
   ctx.restore();
 
   ctx.fillStyle = INK_SOFT;

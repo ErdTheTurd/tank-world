@@ -42,6 +42,7 @@ const messy = migrateWallet(
   }),
 );
 assert(messy.coins === 0, "negative coins clamp");
+assert(migrateWallet(JSON.stringify({ coins: { toString: null } })).coins === 0, "object coins do not throw");
 assert(messy.owned.join(",") === "soot,chevron", "unknown ids drop");
 assert(messy.equipped.decal === "chevron", "owned decal stays");
 assert(messy.equipped.hull === "", "equipped id must be owned");

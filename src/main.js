@@ -369,6 +369,19 @@ function frame(now) {
     ui.showLobby(session.info());
   }
 
+  if (phase === "play" && world) {
+    const lived = localTank(world);
+    if (lived && lived.alive) {
+      if (!lived._lifeRun) {
+        lived._lifeT = 0;
+        lived._lifeRun = 1;
+      }
+      lived._lifeT += dt;
+    } else if (lived) {
+      lived._lifeRun = 0;
+    }
+  }
+
   const live = world && (phase === "play" || phase === "connecting" || phase === "lobby");
   if (live) {
     input.sample(cmd, (sx, sy, out) => screenToWorld(view, sx, sy, out));

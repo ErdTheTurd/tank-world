@@ -57,9 +57,10 @@ function tankAt(ctx, look, x, y, sc, pose) {
   ctx.scale(sc, sc);
   ctx.rotate(turret);
   drawTurret(ctx, paint, 2, 0);
+  const kick = recoil * 0.15;
   ctx.translate(-recoil, 0);
-  drawBarrel(ctx, barrel, recoil * 0.15);
-  if (look.decal === "chevron" || look.decal === "tally") drawDecal(ctx, look.decal, barrel);
+  drawBarrel(ctx, barrel, kick);
+  if (look.decal === "chevron" || look.decal === "tally") drawDecal(ctx, look.decal, barrel, kick);
   ctx.restore();
 }
 
@@ -196,6 +197,7 @@ function plateAt(ctx, style, x, y) {
   ctx.fillStyle = INK;
   const w = ctx.measureText(label).width;
   if (style === "banner") drawPlateBack(ctx, 0, 0, w);
+  ctx.fillStyle = INK;
   ctx.fillText(label, 0, 0);
   if (style === "underline" || style === "brackets") drawPlateMark(ctx, style, 0, 0, w);
   ctx.restore();

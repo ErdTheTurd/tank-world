@@ -312,12 +312,13 @@ function inkMark(ctx) {
   ctx.stroke();
 }
 
-export function drawDecal(ctx, id, barrel) {
+export function drawDecal(ctx, id, barrel, recoil) {
   if (!barrel || (id !== "chevron" && id !== "tally")) return;
   const len = barrel.length;
   ctx.save();
   ctx.translate(0, barrel.oy || 0);
   ctx.rotate(barrel.angle || 0);
+  ctx.translate(-(recoil || 0) * 5, 0);
   if (id === "chevron") {
     for (let n = 0; n < 2; n++) {
       const x = len * 0.4 + n * 12;

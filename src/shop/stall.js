@@ -142,6 +142,7 @@ export function mountStall(wallet, hooks) {
 
   root.addEventListener("keydown", (e) => {
     if (!open) return;
+    e.stopPropagation();
     if (e.key === "Escape") {
       e.preventDefault();
       api.close();
