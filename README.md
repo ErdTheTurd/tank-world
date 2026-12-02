@@ -1,6 +1,6 @@
 # Tank World
 
-A hand-inked, top-down tank arena for the browser. You roll a dented hull across a paper field, crack stones for scrap, and spend it before the other machines do.
+A hand-inked, top-down tank arena for the browser. You roll a dented hull across a paper field, crack stones for scrap, and spend it before the other machines do. The title screen offers Individual (free-for-all) or Team (red and blue, each with a home half).
 
 There is no build step. `index.html` at the repository root loads everything with relative paths, so it works on GitHub Pages under `/tank-world/` and on a pinned preview such as `https://rawcdn.githack.com/ErdTheTurd/tank-world/<sha>/index.html`.
 

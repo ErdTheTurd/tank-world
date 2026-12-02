@@ -1,6 +1,7 @@
 /** Shared numbers for Tank World. Rendering never owns these. */
 
 export const ARENA = 3200;
+export const MID = ARENA / 2;
 export const CELL = 200;
 
 export const MAX_LEVEL = 45;

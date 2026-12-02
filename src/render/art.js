@@ -21,6 +21,8 @@ export const PAINTS = [
   { fill: "#7a4e5c", dark: "#4c2e38", light: "#c4a0aa", metal: "#8a8178" },
   { fill: "#c48a3c", dark: "#7a541e", light: "#e8c57a", metal: "#8a8072" },
   { fill: "#3c4c5c", dark: "#232b34", light: "#8b9bab", metal: "#8e8474" },
+  { fill: "#9c3a3a", dark: "#5c2222", light: "#d98980", metal: "#8a756e" },
+  { fill: "#2f5580", dark: "#1c334c", light: "#8eb0d0", metal: "#7e8790" },
 ];
 
 const SHAPE_FILL = [
@@ -228,87 +230,117 @@ export function getHull(classId, paintIndex, variant) {
   return sprite;
 }
 
-function paintShape(ctx, type, variant) {
-  const pal = SHAPE_FILL[type];
-  const rnd = makeRand(100 + type * 20 + variant * 7);
-  if (type === 4) {
-    jitterRect(ctx, -62, -50, 124, 100, 10 + variant, 3.2);
-    fillAndInk(ctx, pal.fill, pal.light, 2.6);
-    ctx.strokeStyle = GOLD;
-    ctx.lineWidth = 1.7;
-    ctx.globalAlpha = 0.9;
-    ctx.beginPath();
-    ctx.moveTo(-22, -24);
-    ctx.lineTo(-2, -4);
-    ctx.lineTo(-18, 18);
-    ctx.moveTo(12, -28);
-    ctx.lineTo(30, -6);
-    ctx.lineTo(10, 22);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.beginPath();
-    ctx.arc(40, -18, 4.2, 0, Math.PI * 2);
-    ctx.fillStyle = pal.dark;
-    ctx.fill();
-    strokeInk(ctx, 1.2);
-    return;
-  }
-  const n = type === 1 ? 7 : type === 2 ? 6 : 9;
-  const rad = type === 3 ? 96 : type === 1 ? 84 : 90;
-  const rndRock = makeRand(type * 40 + variant * 9 + 2);
+function stonePath(ctx, rad, seed, n, squash) {
+  const rnd = makeRand(seed);
   ctx.beginPath();
   for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 - 0.5;
-    const j = 0.68 + rndRock() * 0.55;
+    const a = (i / n) * Math.PI * 2 + rnd() * 0.15;
+    const j = 0.62 + rnd() * 0.58;
     const x = Math.cos(a) * rad * j;
-    const y = Math.sin(a) * rad * (0.62 + rndRock() * 0.48);
+    const y = Math.sin(a) * rad * squash * (0.7 + rnd() * 0.45);
     if (i === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   }
   ctx.closePath();
-  fillAndInk(ctx, pal.fill, pal.light, type === 3 ? 2.6 : 2.2);
-  ctx.beginPath();
-  ctx.moveTo(-rad * 0.15, -rad * 0.05);
-  ctx.lineTo(rad * 0.22, rad * 0.18);
-  ctx.lineTo(-rad * 0.05, rad * 0.32);
+}
+
+function paintShape(ctx, type, variant) {
+  const pal = SHAPE_FILL[type];
+  const rnd = makeRand(100 + type * 20 + variant * 7);
+  if (type === 4) {
+    jitterRect(ctx, -70, -54, 132, 108, 10 + variant, 4);
+    fillAndInk(ctx, pal.fill, pal.light, 2.8);
+    jitterRect(ctx, -58, -42, 70, 78, 18 + variant, 2);
+    ctx.fillStyle = pal.dark;
+    ctx.globalAlpha = 0.28;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    strokeInk(ctx, 1.2);
+    ctx.strokeStyle = GOLD;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-24, -28);
+    ctx.lineTo(-4, -6);
+    ctx.lineTo(-20, 16);
+    ctx.moveTo(16, -30);
+    ctx.lineTo(34, -8);
+    ctx.lineTo(14, 22);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(42, -16, 4.4, 0, Math.PI * 2);
+    ctx.fillStyle = pal.dark;
+    ctx.fill();
+    strokeInk(ctx, 1.2);
+    ctx.fillStyle = GOLD;
+    ctx.globalAlpha = 0.85;
+    ctx.fillRect(-46, 36, 22, 3);
+    ctx.fillRect(-40, 42, 10, 2);
+    ctx.globalAlpha = 1;
+    return;
+  }
+  const rad = type === 3 ? 98 : type === 1 ? 86 : 92;
+  const n = type === 1 ? 8 : type === 2 ? 6 : 10;
+  stonePath(ctx, rad, type * 40 + variant * 9 + 2, n, type === 2 ? 0.86 : 0.94);
+  fillAndInk(ctx, pal.fill, pal.light, type === 3 ? 2.8 : 2.3);
+  blob(ctx, -rad * 0.18, -rad * 0.16, rad * 0.36, rad * 0.24, 80 + variant, 0.4, 7);
+  ctx.fillStyle = pal.light;
+  ctx.globalAlpha = 0.33;
+  ctx.fill();
+  ctx.globalAlpha = 1;
   ctx.strokeStyle = pal.ink;
-  ctx.globalAlpha = 0.45;
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = type === 3 ? 2.2 : 1.6;
+  ctx.globalAlpha = 0.55;
+  ctx.beginPath();
+  ctx.moveTo(-rad * 0.2, -rad * 0.05);
+  ctx.lineTo(rad * 0.08, rad * 0.16);
+  ctx.lineTo(-rad * 0.12, rad * 0.34);
+  if (type > 1) {
+    ctx.moveTo(rad * 0.15, -rad * 0.2);
+    ctx.lineTo(rad * 0.28, rad * 0.05);
+  }
   ctx.stroke();
   ctx.globalAlpha = 1;
-  for (let i = 0; i < 8; i++) {
-    ctx.fillStyle = i % 2 ? pal.dark : pal.light;
-    ctx.globalAlpha = 0.35;
-    ctx.fillRect(-48 + rnd() * 96, -48 + rnd() * 90, rnd() < 0.4 ? 3 : 1.6, 1.6);
+  ctx.beginPath();
+  const chip = type === 1 ? 0.42 : 0.28;
+  ctx.moveTo(rad * chip, -rad * 0.22);
+  ctx.lineTo(rad * (chip + 0.22), -rad * 0.02);
+  ctx.lineTo(rad * (chip - 0.02), rad * 0.08);
+  ctx.closePath();
+  ctx.fillStyle = pal.dark;
+  ctx.globalAlpha = 0.55;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  strokeInk(ctx, 1.1);
+  for (let i = 0; i < (type === 3 ? 14 : 8); i++) {
+    ctx.fillStyle = i % 3 === 0 ? pal.dark : pal.light;
+    ctx.globalAlpha = 0.4;
+    ctx.beginPath();
+    ctx.arc(-rad * 0.45 + rnd() * rad * 0.9, -rad * 0.4 + rnd() * rad * 0.8, rnd() < 0.3 ? 2.4 : 1.2, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.globalAlpha = 1;
   if (type === 2) {
-    ctx.beginPath();
-    ctx.moveTo(-16, -10);
-    ctx.lineTo(8, 22);
-    ctx.lineTo(-6, 36);
-    ctx.strokeStyle = pal.dark;
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-  }
-  if (type === 3) {
-    for (let i = 0; i < 6; i++) {
-      blob(ctx, -30 + rnd() * 60, -30 + rnd() * 60, 6 + rnd() * 4, 4, 200 + i + variant, 0.4, 6);
-      ctx.fillStyle = "#6a7844";
-      ctx.globalAlpha = 0.4;
-      ctx.fill();
-      ctx.globalAlpha = 1;
-    }
-  }
-  if (type === 1) {
-    ctx.beginPath();
-    ctx.moveTo(40, -28);
-    ctx.lineTo(58, -8);
-    ctx.lineTo(36, 2);
-    ctx.fillStyle = pal.dark;
-    ctx.globalAlpha = 0.5;
+    blob(ctx, 6, 8, 16, 12, 40 + variant, 0.35, 6);
+    ctx.fillStyle = "#6a2c1c";
+    ctx.globalAlpha = 0.55;
     ctx.fill();
     ctx.globalAlpha = 1;
+    strokeInk(ctx, 1.2);
+  }
+  if (type === 3) {
+    for (let i = 0; i < 5; i++) {
+      blob(ctx, -40 + rnd() * 70, -36 + rnd() * 60, 7 + rnd() * 4, 5, 200 + i + variant, 0.45, 6);
+      ctx.fillStyle = "#6a7844";
+      ctx.globalAlpha = 0.55;
+      ctx.fill();
+      strokeInk(ctx, 1);
+    }
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.arc(-8, 10, 6, 0, Math.PI * 2);
+    ctx.fillStyle = pal.dark;
+    ctx.fill();
+    strokeInk(ctx, 1.2);
   }
 }
 
@@ -349,18 +381,35 @@ export function drawTurret(ctx, paint, seed, flash) {
 export function getShell() {
   if (shellSprite) return shellSprite;
   const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 32;
+  canvas.width = 96;
+  canvas.height = 48;
   const ctx = canvas.getContext("2d");
   ctx.scale(2, 2);
-  jitterRect(ctx, 2, 4, 26, 8, 3, 1.1);
+  jitterRect(ctx, 4, 6, 34, 12, 3, 1.4);
   ctx.fillStyle = "#8d8478";
   ctx.fill();
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = "rgba(244, 234, 216, 0.35)";
+  ctx.fillRect(4, 6, 16, 6);
+  ctx.restore();
+  strokeInk(ctx, 1.6);
+  ctx.beginPath();
+  ctx.moveTo(22, 7);
+  ctx.lineTo(22, 17);
   strokeInk(ctx, 1.3);
   ctx.beginPath();
-  ctx.arc(24, 8, 2.1, 0, Math.PI * 2);
-  ctx.fillStyle = "#4a4036";
+  ctx.arc(34, 12, 2.4, 0, Math.PI * 2);
+  ctx.fillStyle = "#2a241c";
   ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(2, 12);
+  ctx.lineTo(8, 9);
+  ctx.lineTo(8, 15);
+  ctx.closePath();
+  ctx.fillStyle = "#5c5146";
+  ctx.fill();
+  strokeInk(ctx, 1);
   shellSprite = canvas;
   return canvas;
 }
@@ -431,7 +480,7 @@ function makeDoodle(kind) {
   ctx.fillStyle = INK;
   ctx.lineWidth = 1.6;
   ctx.lineCap = "round";
-  ctx.globalAlpha = 0.28;
+  ctx.globalAlpha = 0.62;
   if (kind === 0) {
     ctx.beginPath();
     ctx.moveTo(64, 96);
@@ -458,7 +507,7 @@ function makeDoodle(kind) {
     ctx.moveTo(80, 48);
     ctx.lineTo(96, 36);
     ctx.stroke();
-  } else {
+  } else if (kind === 3) {
     ctx.beginPath();
     ctx.moveTo(30, 64);
     ctx.lineTo(98, 64);
@@ -468,6 +517,17 @@ function makeDoodle(kind) {
     ctx.beginPath();
     ctx.arc(64, 64, 8, 0, Math.PI * 2);
     ctx.stroke();
+  } else if (kind === 4) {
+    ctx.strokeRect(28, 36, 72, 48);
+    ctx.font = "700 18px serif";
+    ctx.fillText("14", 48, 68);
+  } else {
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      ctx.moveTo(24 + i * 12, 40);
+      ctx.lineTo(30 + i * 12, 88);
+    }
+    ctx.stroke();
   }
   ctx.globalAlpha = 1;
   return canvas;
@@ -475,7 +535,7 @@ function makeDoodle(kind) {
 
 export function getDoodles() {
   if (doodles) return doodles;
-  doodles = [0, 1, 2, 3].map(makeDoodle);
+  doodles = [0, 1, 2, 3, 4, 5].map(makeDoodle);
   return doodles;
 }
 
@@ -603,12 +663,82 @@ export function drawCracks(ctx, seed, r, hpFrac) {
   ctx.globalAlpha = 1;
 }
 
+let patches = null;
+
+function makePatch(kind) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 220;
+  canvas.height = 160;
+  const ctx = canvas.getContext("2d");
+  const rnd = makeRand(70 + kind * 9);
+  if (kind === 0) {
+    blob(ctx, 110, 80, 90, 58, 4 + kind, 0.35, 9);
+    ctx.fillStyle = "rgba(120, 98, 58, 0.28)";
+    ctx.fill();
+    blob(ctx, 90, 70, 40, 24, 12, 0.4, 7);
+    ctx.fillStyle = "rgba(90, 70, 40, 0.1)";
+    ctx.fill();
+  } else if (kind === 1) {
+    blob(ctx, 100, 84, 80, 48, 8, 0.4, 8);
+    ctx.fillStyle = "rgba(90, 110, 62, 0.26)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(50, 60, 30, 0.25)";
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 8; i++) {
+      ctx.beginPath();
+      ctx.moveTo(40 + rnd() * 120, 40 + rnd() * 80);
+      ctx.lineTo(40 + rnd() * 120, 40 + rnd() * 80);
+      ctx.stroke();
+    }
+  } else if (kind === 2) {
+    ctx.strokeStyle = "rgba(70, 52, 32, 0.28)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(16, 100);
+    ctx.quadraticCurveTo(80, 40, 200, 70);
+    ctx.stroke();
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(30, 112);
+    ctx.quadraticCurveTo(90, 60, 190, 88);
+    ctx.stroke();
+  } else {
+    blob(ctx, 110, 80, 70, 50, 15, 0.3, 8);
+    ctx.fillStyle = "rgba(150, 90, 60, 0.22)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(90, 50, 30, 0.2)";
+    ctx.stroke();
+  }
+  return canvas;
+}
+
+export function getPatches() {
+  if (patches) return patches;
+  patches = [0, 1, 2, 3].map(makePatch);
+  return patches;
+}
+
+export const FIELD_PATCHES = (() => {
+  const rnd = makeRand(44);
+  const list = [];
+  for (let i = 0; i < 22; i++) {
+    list.push({
+      kind: i % 4,
+      x: 140 + rnd() * 2920,
+      y: 140 + rnd() * 2920,
+      rot: (rnd() - 0.5) * 1.2,
+      s: 0.8 + rnd() * 1.3,
+    });
+  }
+  return list;
+})();
+
 export const FIELD_MARKS = (() => {
   const rnd = makeRand(21);
   const marks = [];
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 26; i++) {
     marks.push({
-      kind: i % 4,
+      kind: i % 6,
       x: 180 + rnd() * 2840,
       y: 180 + rnd() * 2840,
       rot: (rnd() - 0.5) * 0.8,

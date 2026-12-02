@@ -144,10 +144,10 @@ for (let i = 1; i < teams.tankN; i++) {
   teams.tanks[i].x = 200;
   teams.tanks[i].y = 200 + i * 40;
 }
-const ally = teams.tanks[1];
-assert(ally.team === 0, "first bots share the player's ink");
-const foe = teams.tanks[7];
-assert(foe.team === 1, "later bots are the other ink");
+const ally = teams.tanks[2];
+assert(teams.tanks[0].team === 0 && ally.team === 0, "a red bot shares the player's ink");
+const foe = teams.tanks[1];
+assert(foe.team === 1, "a blue bot is the other ink");
 const you = teams.tanks[0];
 you.invuln = 0;
 you.x = 800;

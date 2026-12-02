@@ -148,6 +148,7 @@ function frame(now) {
       cmd.aimX = player.x + (cmd._stickX / m) * 320;
       cmd.aimY = player.y + (cmd._stickY / m) * 320;
     }
+    if (world.tanks[0].alive) world.time += dt;
     world.evN = 0;
     acc += dt;
     let n = 0;

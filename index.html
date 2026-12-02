@@ -25,9 +25,13 @@
       <form id="play-form">
         <label for="nick">Your name</label>
         <input id="nick" name="nick" maxlength="14" autocomplete="nickname" enterkeyhint="done" placeholder="Wanderer">
+        <div class="mode" role="radiogroup" aria-label="Mode">
+          <button type="button" id="mode-ffa" aria-pressed="true">Individual</button>
+          <button type="button" id="mode-team" aria-pressed="false">Team</button>
+        </div>
+        <p id="mode-note">Free-for-all. Every hull for itself.</p>
         <div class="actions">
           <button type="submit" class="stamp rust" id="roll">Roll out</button>
-          <button type="button" class="stamp" id="teams">Two inks</button>
         </div>
       </form>
       <p id="best" class="best"></p>
@@ -53,7 +57,8 @@
 
     <ol id="board"></ol>
 
-    <div id="upgrades" hidden>
+    <div id="upgrades">
+      <p id="scrap-hint" class="ticket-hint">Each level hands you one scrap. Keys 1–8 spend it.</p>
       <div id="stat-row"></div>
     </div>
 
@@ -96,7 +101,7 @@
         <div><dt>Score</dt><dd id="over-score">0</dd></div>
         <div><dt>Level</dt><dd id="over-level">1</dd></div>
         <div><dt>Hull</dt><dd id="over-hull">Scuff</dd></div>
-        <div><dt>Time</dt><dd id="over-time">0:00</dd></div>
+        <div><dt>Survived</dt><dd id="over-time">0:00</dd></div>
         <div><dt>Best</dt><dd id="over-best">0</dd></div>
       </dl>
       <div class="actions">
@@ -106,7 +111,7 @@
     </div>
   </div>
 
-  <p id="turn-hint">The page reads better sideways. It still runs this way.</p>
+  <p id="turn-hint">Sideways reads better. It still runs this way.</p>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

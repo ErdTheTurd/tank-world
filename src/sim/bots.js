@@ -4,7 +4,7 @@
  */
 
 import { CLASSES, preferRange, fireRange, fireTolerance } from "./classes.js";
-import { ARENA, STAT_CAP } from "./constants.js";
+import { ARENA, MID, STAT_CAP } from "./constants.js";
 import { angDiff } from "./math.js";
 
 const PREF = {
@@ -104,6 +104,14 @@ function rethink(world, tank) {
       threatD = d2;
     }
     if (d2 > 900 * 900) continue;
+    if (o.isPlayer && o.invuln > 0) continue;
+    // Don't cross the map to delete a new driver. Fight them only if they
+    // are already nearby, and only press a much weaker one up close.
+    if (o.isPlayer) {
+      const bullyNow = tank.persona === "bully" && ((tank.seed + (world.time | 0)) % 23 === 0);
+      if (d2 > 420 * 420 && !bullyNow) continue;
+      if (tank.level > o.level + 1 && d2 > 190 * 190 && !bullyNow) continue;
+    }
     const d = Math.sqrt(d2);
     const canHunt =
       tank.persona === "bully"
@@ -234,6 +242,11 @@ export function controlBot(world, tank, dt) {
   if (target && tank.mode === "flee") {
     sx = tank.x - target.x;
     sy = tank.y - target.y;
+    if (world.mode === "teams") {
+      const homeX = tank.team === 0 ? MID * 0.35 : MID * 1.65;
+      sx += (homeX - tank.x) * 0.35;
+      sy += (MID - tank.y) * 0.15;
+    }
     ax = target.x + target.vx * 0.25 - tank.x;
     ay = target.y + target.vy * 0.25 - tank.y;
     haveAim = true;

@@ -76,6 +76,30 @@ export function createUi(handlers) {
   const banner = $("banner");
   const bannerKicker = $("banner-kicker");
   const bannerMain = $("banner-main");
+  const scrapHint = $("scrap-hint");
+  const modeNote = $("mode-note");
+  const modeFfa = $("mode-ffa");
+  const modeTeam = $("mode-team");
+  let mode = "ffa";
+  function paintMode() {
+    modeFfa.setAttribute("aria-pressed", mode === "ffa" ? "true" : "false");
+    modeTeam.setAttribute("aria-pressed", mode === "teams" ? "true" : "false");
+    modeFfa.classList.toggle("on", mode === "ffa");
+    modeTeam.classList.toggle("on", mode === "teams");
+    modeNote.textContent =
+      mode === "teams"
+        ? "Two sides. Red keeps the left, blue the right. No shots at your own ink."
+        : "Free-for-all. Every hull for itself.";
+  }
+  modeFfa.addEventListener("click", () => {
+    mode = "ffa";
+    paintMode();
+  });
+  modeTeam.addEventListener("click", () => {
+    mode = "teams";
+    paintMode();
+  });
+  paintMode();
   const autoBtn = $("auto");
   const soundBtn = $("sound");
   const toast = $("toast");
@@ -123,12 +147,7 @@ export function createUi(handlers) {
     const name = cleanName(nick.value);
     nick.value = name === "Wanderer" && !nick.value.trim() ? "" : nick.value;
     writeStore("tankworld-name", name);
-    handlers.start("ffa", name);
-  });
-  $("teams").addEventListener("click", () => {
-    const name = cleanName(nick.value);
-    writeStore("tankworld-name", name);
-    handlers.start("teams", name);
+    handlers.start(mode, name);
   });
   $("pause").addEventListener("click", () => handlers.pause());
   $("resume").addEventListener("click", () => handlers.resume());
@@ -279,9 +298,14 @@ export function createUi(handlers) {
         xpFill.style.width = pct + "%";
       }
 
-      scrap.textContent = player.points === 1 ? "1 scrap" : player.points + " scrap";
+      scrap.textContent = player.points + " scrap";
       scrap.classList.toggle("hot", player.points > 0);
-      upgrades.hidden = player.points <= 0;
+      scrapHint.textContent =
+        player.points > 0
+          ? "Spend the scrap before you leak. Keys 1–8, or tap a ticket."
+          : "Each level hands you one scrap. The tickets wait until then.";
+      upgrades.classList.toggle("locked", player.points <= 0);
+      upgrades.hidden = false;
       for (let i = 0; i < statButtons.length; i++) {
         const b = statButtons[i];
         const have = player.stat[i];
@@ -339,7 +363,7 @@ export function createUi(handlers) {
         parts.push(t);
       }
       parts.sort((a, b) => b.score - a.score || b.level - a.level);
-      let line = "";
+      let line = world.mode === "teams" ? world.teamScore[0] + "/" + world.teamScore[1] + "|" : "";
       const top = Math.min(cap, parts.length);
       for (let i = 0; i < top; i++) {
         const t = parts[i];
@@ -350,7 +374,17 @@ export function createUi(handlers) {
         board.replaceChildren();
         const head = document.createElement("li");
         head.className = "head";
-        head.textContent = world.mode === "teams" ? "Two inks" : "On the paper";
+        if (world.mode === "teams") {
+          const red = document.createElement("span");
+          red.className = "team-red";
+          red.textContent = "Red " + world.teamScore[0];
+          const blue = document.createElement("span");
+          blue.className = "team-blue";
+          blue.textContent = "Blue " + world.teamScore[1];
+          head.append(red, document.createTextNode("  "), blue);
+        } else {
+          head.textContent = "On the paper";
+        }
         board.appendChild(head);
         let playerListed = false;
         for (let i = 0; i < top; i++) {

@@ -1,7 +1,8 @@
 /**
  * Tank World simulation.
  * No DOM, no audio, no rendering. Input arrives as a command object.
- * A later multiplayer layer can feed the same commands from a peer.
+ * Fixed tick, seeded RNG, and snapshot.js so a later host can run this
+ * (including bots) and broadcast state. No networking lives here.
  */
 
 import { CLASSES } from "./classes.js";
@@ -35,7 +36,7 @@ const MAX_DRONES = 32;
 const MAX_TRAPS = 80;
 const MAX_EVENTS = 240;
 
-const START_LEVELS = [1, 2, 4, 5, 7, 8, 9, 11, 12, 13, 14, 16];
+const START_LEVELS = [1, 1, 2, 2, 3, 3, 4, 5, 6, 7, 4, 8];
 const PERSONAS = [
   "grazer",
   "poacher",
@@ -244,6 +245,7 @@ export function createWorld(opts) {
     deathLevel: 1,
     deathClass: "scuff",
     deathTime: 0,
+    teamScore: [0, 0],
     tankN: MAX_TANKS,
     shapeN: 0,
     tanks: [],
@@ -281,41 +283,37 @@ export function createWorld(opts) {
     name: options.name || "Wanderer",
     level: 1,
     team: 0,
-    paint: 0,
+    paint: options.mode === "teams" ? 6 : 0,
     persona: "grazer",
     auto: false,
     player: true,
   });
-  findSpot(world, 90, true);
+  if (world.mode === "teams") findHalfSpot(world, 0, 80);
+  else findSpot(world, 90, true);
   player.x = world.spotX;
   player.y = world.spotY;
   player.aimX = player.x + 180;
   player.aimY = player.y;
   player.alive = true;
-  player.invuln = 3.2;
+  player.invuln = 10;
 
   for (let i = 0; i < BOT_COUNT; i++) {
     const bot = world.tanks[i + 1];
-    const team = world.mode === "teams" ? (i < BOT_COUNT / 2 ? 0 : 1) : i + 1;
+    const team = world.mode === "teams" ? (i % 2 === 0 ? 1 : 0) : i + 1;
     bootTank(world, bot, {
       name: BOT_NAMES[i % BOT_NAMES.length],
       level: START_LEVELS[i],
       team,
-      paint: world.mode === "teams" ? (team === 0 ? 0 : 1) : (i % 5) + 1,
+      paint: world.mode === "teams" ? (team === 0 ? 6 : 7) : (i % 5) + 1,
       persona: PERSONAS[i],
       auto: true,
       player: false,
     });
-    if (i < 5) {
-      const ang = world.rand() * Math.PI * 2;
-      const dist = 640 + world.rand() * 360;
-      world.spotX = clamp(player.x + Math.cos(ang) * dist, 180, ARENA - 180);
-      world.spotY = clamp(player.y + Math.sin(ang) * dist, 180, ARENA - 180);
-    } else {
-      findSpot(world, 180);
-    }
+    if (world.mode === "teams") findHalfSpot(world, team, 140);
+    else findSpot(world, 160);
     bot.x = world.spotX;
     bot.y = world.spotY;
+    separateFromPlayer(world, bot, 1040);
     bot.wanderX = bot.x;
     bot.wanderY = bot.y;
     bot.turret = world.rand() * Math.PI * 2;
@@ -511,9 +509,11 @@ function credit(world, killer, xp, x, y, killedTank) {
   const t = world.tanks[killer];
   if (!t || !t.alive) return;
   t.score += xp;
+  if (world.mode === "teams") world.teamScore[t.team] += xp;
   if (killedTank) t.kills += 1;
   pushEvent(world, EV_XP, x, y, t.index, xp);
-  grantXp(world, t, xp);
+  const gain = t.isBot ? Math.max(1, Math.round(xp * 0.36)) : xp;
+  grantXp(world, t, gain);
 }
 
 function spotOk(world, x, y, clearance) {
@@ -535,6 +535,38 @@ function spotOk(world, x, y, clearance) {
     if (dx * dx + dy * dy < need * need && dx * dx + dy * dy < c2) return false;
   }
   return true;
+}
+
+function findHalfSpot(world, team, clearance) {
+  const mid = ARENA / 2;
+  for (let i = 0; i < 28; i++) {
+    const x = team === 0 ? 200 + world.rand() * (mid - 420) : mid + 220 + world.rand() * (mid - 420);
+    const y = 200 + world.rand() * (ARENA - 400);
+    if (spotOk(world, x, y, clearance)) {
+      world.spotX = x;
+      world.spotY = y;
+      return;
+    }
+  }
+  world.spotX = team === 0 ? mid * 0.42 : mid * 1.58;
+  world.spotY = ARENA / 2;
+}
+
+function separateFromPlayer(world, tank, minDist) {
+  const p = world.tanks[0];
+  let dx = tank.x - p.x;
+  let dy = tank.y - p.y;
+  const d = Math.hypot(dx, dy) || 1;
+  if (d >= minDist) return;
+  dx /= d;
+  dy /= d;
+  tank.x = clamp(p.x + dx * minDist, 180, ARENA - 180);
+  tank.y = clamp(p.y + dy * minDist, 180, ARENA - 180);
+  if (world.mode === "teams") {
+    const mid = ARENA / 2;
+    if (tank.team === 0) tank.x = Math.min(tank.x, mid - 80);
+    else tank.x = Math.max(tank.x, mid + 80);
+  }
 }
 
 function findSpot(world, clearance, centered) {
@@ -1026,6 +1058,7 @@ function trapTouch(world, tank, dt) {
 }
 
 function integrateTank(world, tank, dt) {
+  if (tank.isPlayer && tank.wantFire && tank.invuln > 0) tank.invuln = 0;
   const slow = trapTouch(world, tank, dt);
   if (!tank.alive) return;
   const spd = tank.move * slow;
@@ -1200,7 +1233,7 @@ function tickTraps(world, dt) {
 }
 
 function respawnBot(world, tank) {
-  const keep = Math.max(1, Math.floor(tank.level * 0.55));
+  const keep = Math.max(1, Math.min(5, Math.floor(tank.level * 0.28)));
   const name = tank.name;
   const team = tank.team;
   const paint = tank.paint;
@@ -1214,7 +1247,8 @@ function respawnBot(world, tank) {
     auto: true,
     player: false,
   });
-  findSpot(world, 200);
+  if (world.mode === "teams") findHalfSpot(world, team, 120);
+  else findSpot(world, 200);
   tank.x = world.spotX;
   tank.y = world.spotY;
   tank.alive = true;
@@ -1245,7 +1279,8 @@ function respawnPlayer(world) {
   tank.hp = tank.maxHp;
   resetCds(tank);
   releaseDrones(world, tank);
-  findSpot(world, 280);
+  if (world.mode === "teams") findHalfSpot(world, tank.team, 100);
+  else findSpot(world, 200, true);
   tank.x = world.spotX;
   tank.y = world.spotY;
   tank.aimX = tank.x + 160;
@@ -1253,7 +1288,7 @@ function respawnPlayer(world) {
   tank.turret = 0;
   tank.body = 0;
   tank.alive = true;
-  tank.invuln = 2.3;
+  tank.invuln = 10;
   tank.gen += 1;
   tank.name = name;
   world.playerDead = false;
@@ -1344,7 +1379,6 @@ export function step(world, dt, cmd) {
 
   ramPass(world, dt);
 
-  if (player.alive) world.time += dt;
   if (cmd) {
     cmd.upgrade = -1;
     cmd.classKey = -1;
