@@ -517,6 +517,15 @@ function drawCross(ctx, x, y) {
   ctx.stroke();
 }
 
+function safePad() {
+  const rs = getComputedStyle(document.documentElement);
+  const n = (name) => {
+    const v = parseFloat(rs.getPropertyValue(name));
+    return Number.isFinite(v) ? v : 0;
+  };
+  return { t: n("--safe-t"), r: n("--safe-r"), b: n("--safe-b"), l: n("--safe-l") };
+}
+
 function drawStick(ctx, stick, hintX, hintY, label) {
   ctx.save();
   const active = stick && stick.on;
@@ -732,8 +741,9 @@ export function drawWorld(ctx, view, world, dt) {
   if (view.sticks && view.sticks.on) {
     const portrait = view.h > view.w && view.w <= 720;
     const lift = portrait ? 78 : 86;
-    drawStick(ctx, view.sticks.left, 72, view.h - lift, "roll");
-    drawStick(ctx, view.sticks.right, view.w - 72, view.h - lift, "aim");
+    const pad = safePad();
+    drawStick(ctx, view.sticks.left, 72 + pad.l, view.h - lift - pad.b, "roll");
+    drawStick(ctx, view.sticks.right, view.w - 72 - pad.r, view.h - lift - pad.b, "aim");
   }
   if (view.showFps) {
     ctx.fillStyle = INK;
