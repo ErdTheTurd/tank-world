@@ -32,6 +32,10 @@
   --shadow: 3px 3px 0 var(--ink);
   --display: "Fraunces TW", "Iowan Old Style", Palatino, serif;
   --text: "Atkinson TW", "Avenir Next", "Segoe UI", sans-serif;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
 }
 
 * { box-sizing: border-box; }
@@ -535,8 +539,8 @@ body.portrait #board { cursor: pointer; }
   .fig { height: 52px; }
   .card-name { font-size: 18px; }
   .card-flavor { display: none; }
-  #board { width: 142px; max-height: 118px; overflow: hidden; padding: 4px 6px; }
-  #board li, #board li.head { font-size: 11px; }
+  #board { width: 150px; max-height: none; overflow: visible; padding: 4px 6px 6px; }
+  #board li, #board li.head { font-size: 11px; line-height: 1.25; }
   #xp { width: min(240px, 40vw); padding: 4px 8px; top: 6px; }
   #lvl { font-size: 20px; }
   .stat { min-width: 54px; min-height: 40px; padding: 2px 4px; }
@@ -617,20 +621,42 @@ body.portrait .tools {
 body.portrait .tools button { padding: 4px 7px; font-size: 12px; }
 body.portrait .zone { top: 46%; }
 
-body.short #stat-row { overflow: hidden; gap: 4px; }
-body.short .stat { min-width: 0; flex: 1 1 0; }
+body.short #board {
+  top: max(6px, var(--safe-t));
+  right: max(8px, var(--safe-r));
+  width: 150px;
+  max-height: calc(100vh - 156px - var(--safe-t) - var(--safe-b));
+  overflow: hidden;
+  padding: 3px 6px 5px;
+}
+body.short #board li { padding: 1px 0; }
+body.short #stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(44px, 1fr));
+  grid-auto-rows: minmax(44px, auto);
+  gap: 6px;
+  overflow: visible;
+}
+body.short .stat {
+  min-width: 44px;
+  min-height: 44px;
+  flex: none;
+  padding: 3px 4px 4px;
+}
 body.short .tools {
   left: 50%;
-  bottom: max(6px, env(safe-area-inset-bottom));
+  right: auto;
+  bottom: max(6px, var(--safe-b));
   transform: translateX(-50%);
+  max-width: calc(100vw - 348px - var(--safe-l) - var(--safe-r));
 }
 body.short #upgrades {
-  left: 50%;
-  right: auto;
+  left: calc(168px + var(--safe-l));
+  right: calc(168px + var(--safe-r));
   top: auto;
-  bottom: calc(max(6px, env(safe-area-inset-bottom)) + 36px);
-  transform: translateX(-50%);
-  width: min(500px, calc(100vw - 300px));
+  bottom: calc(max(8px, var(--safe-b)) + 36px);
+  transform: none;
+  width: auto;
 }
 
 body.touch:not(.portrait):not(.short) #upgrades {
@@ -649,7 +675,7 @@ body.dead #choice,
 body.dead #toast,
 body.dead #upgrades { display: none !important; }
 body.touch:not(.short):not(.portrait) .stat { min-width: 72px; min-height: 64px; }
-body.short .stat { min-width: 0; min-height: 36px; }
+body.short .stat { min-width: 44px; min-height: 44px; }
 body.touch .card { min-height: 150px; }
 body.touch #toast { bottom: auto; top: 42%; }
 

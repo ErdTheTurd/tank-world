@@ -365,7 +365,8 @@ export function createUi(handlers) {
           : "Each level hands you one scrap. The tickets wait until then.";
       upgrades.classList.toggle("locked", player.points <= 0);
       const portrait = document.body.classList.contains("portrait");
-      upgrades.hidden = portrait && player.points <= 0;
+      const short = document.body.classList.contains("short") && !portrait;
+      upgrades.hidden = (portrait || short) && player.points <= 0;
       for (let i = 0; i < statButtons.length; i++) {
         const b = statButtons[i];
         const have = player.stat[i];
@@ -414,7 +415,8 @@ export function createUi(handlers) {
         }
       }
 
-      const cap = window.innerHeight < 560 ? 5 : 8;
+      const shortBoard = document.body.classList.contains("short") && !document.body.classList.contains("portrait");
+      const cap = shortBoard ? 3 : window.innerHeight < 560 ? 5 : 8;
       const parts = [];
       const tanks = world.tanks;
       for (let i = 0; i < world.tankN; i++) {
@@ -427,7 +429,12 @@ export function createUi(handlers) {
       const top = Math.min(cap, parts.length);
       const pinned = [];
       for (let i = 0; i < parts.length; i++) {
-        if (!parts[i].isBot && i >= top) pinned.push(parts[i]);
+        if (i < top) continue;
+        if (shortBoard) {
+          if (parts[i].isPlayer) pinned.push(parts[i]);
+        } else if (!parts[i].isBot) {
+          pinned.push(parts[i]);
+        }
       }
       for (let i = 0; i < top; i++) {
         const t = parts[i];
