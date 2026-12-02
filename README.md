@@ -1,2 +1,42 @@
-# tank-world
-Tank World: an original 2D tank arena browser game
+# Tank World
+
+A hand-inked, top-down tank arena for the browser. You roll a dented hull across a paper field, crack stones for scrap, and spend it before the other machines do.
+
+There is no build step. `index.html` at the repository root loads everything with relative paths, so it works on GitHub Pages under `/tank-world/` and on a pinned preview such as `https://rawcdn.githack.com/ErdTheTurd/tank-world/<sha>/index.html`.
+
+## Play locally
+
+ES modules need HTTP, not a `file://` URL.
+
+```bash
+python3 -m http.server 8765
+```
+
+Open `http://127.0.0.1:8765/`.
+
+## Controls
+
+| | |
+|---|---|
+| Roll | WASD or arrows. On a phone, the left stick. |
+| Aim | Mouse, or the right stick (it fires while you hold it). |
+| Fire | Hold the mouse button. `F` or **Auto** keeps firing. Space also fires. |
+| Scrap | Keys `1`–`8`, or the tickets, once you have a point. |
+| New hull | `Z` `X` `C` when a choice is offered, at levels 10, 20, and 30. |
+| Pause | `Esc` or **Hold**. |
+
+A nickname stays in `localStorage` on this browser. Nothing is sent anywhere.
+
+## Hulls
+
+Everyone starts as a **Scuff**. At level 10 the tree splits into **Brace** (two barrels), **Longline** (a patient cannon), or **Hulker** (plate and a short temper). Later hulls are Triad, Scatterkettle, Needler, Kite, Ramhorn, Pitfall, and then Cadence, Hailspit, Lancer, Rookery, Ironhide, and Quagmire.
+
+Stones on the field are Pebbles, Cinders, Boulders, and the rare Standing stone. Other tanks are worth more.
+
+## Deploy
+
+GitHub Pages has to use **GitHub Actions** as the source (Settings → Pages → Build and deployment → Source: GitHub Actions). The workflow in `.github/workflows/pages.yml` publishes this folder on pushes to `main`. If that setting is still on “Deploy from a branch”, Pages will serve the raw repository and the game will come up blank.
+
+## Fonts
+
+Fraunces (The Fraunces Project Authors, 2018) and Atkinson Hyperlegible (Braille Institute of America, 2020) are included under the SIL Open Font License. The license texts are in `assets/fonts/`.
