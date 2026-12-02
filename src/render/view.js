@@ -7,6 +7,7 @@ import { CLASSES } from "../sim/classes.js";
 import { ARENA } from "../sim/constants.js";
 import { EV_DIE, EV_HURT, EV_LEVEL, EV_POP, EV_SHATTER, EV_SHOT, EV_XP } from "../sim/constants.js";
 import { clamp } from "../sim/math.js";
+import { localTank } from "../sim/world.js";
 import {
   BONE,
   FIELD_MARKS,
@@ -102,12 +103,12 @@ function burst(view, kind, x, y, n, speed, life, r, tint) {
 }
 
 export function eatEvents(world, view) {
-  const player = world.tanks[0];
+  const player = localTank(world);
   for (let i = 0; i < world.evN; i++) {
     const e = world.events[i];
     if (e.type === EV_SHOT) {
       burst(view, 0, e.x, e.y, view.reduce ? 2 : 5, 40, 0.28, 3.5, 0);
-      if (e.a === 0 && !view.reduce) view.shake = Math.min(view.shake + 1.4, 6);
+      if (player && e.a === player.index && !view.reduce) view.shake = Math.min(view.shake + 1.4, 6);
     } else if (e.type === EV_POP) {
       burst(view, 1, e.x, e.y, 3, 50, 0.22, 2, 1);
     } else if (e.type === EV_HURT) {
@@ -116,21 +117,21 @@ export function eatEvents(world, view) {
       else if (idx >= 1000) view.shapeFlash[idx - 1000] = 1;
       else view.tankFlash[idx] = 1;
       burst(view, 1, e.x, e.y, view.reduce ? 2 : 7, 90, 0.32, 3.1, 1);
-      if (idx === 0 && !view.reduce) view.shake = Math.min(5, view.shake + 3.1);
+      if (player && idx === player.index && !view.reduce) view.shake = Math.min(5, view.shake + 3.1);
     } else if (e.type === EV_SHATTER) {
       const n = e.a === 4 ? 22 : e.a === 3 ? 16 : 12;
       burst(view, 2, e.x, e.y, view.reduce ? 4 : n, 120 + e.a * 18, 0.7, 4.2 + e.a, e.a);
-      if (player.alive) {
+      if (player && player.alive) {
         const dx = e.x - player.x;
         const dy = e.y - player.y;
         if (dx * dx + dy * dy < 220 * 220) view.shake = Math.min(7, view.shake + e.a * 0.35);
       }
     } else if (e.type === EV_DIE) {
       burst(view, 2, e.x, e.y, view.reduce ? 4 : 9, 110, 0.6, 5, 1);
-      if (e.a === 0) view.shake = view.reduce ? 0 : 9;
-    } else if (e.type === EV_LEVEL && e.a === 0) {
+      if (player && e.a === player.index) view.shake = view.reduce ? 0 : 9;
+    } else if (e.type === EV_LEVEL && player && e.a === player.index) {
       view.shake = Math.min(5, view.shake + 2);
-    } else if (e.type === EV_XP && e.a === 0) {
+    } else if (e.type === EV_XP && player && e.a === player.index) {
       spawn(view, 3, e.x, e.y - 10, 0, -28, 0.7, e.b, 2);
     }
   }
@@ -141,7 +142,7 @@ function edgeWob(n) {
 }
 
 function roundCamera(view, world, dt) {
-  const player = world.tanks[0];
+  const player = localTank(world);
   let fx = player.x;
   let fy = player.y;
   if (player.alive) {

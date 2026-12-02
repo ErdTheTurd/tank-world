@@ -1,6 +1,6 @@
 # Tank World
 
-A hand-inked, top-down tank arena for the browser. You roll a dented hull across a paper field, crack stones for scrap, and spend it before the other machines do. The title screen offers Individual (free-for-all) or Team (red and blue, each with a home half).
+A hand-inked, top-down tank arena for the browser. You roll a dented hull across a paper field, crack stones for scrap, and spend it before the other machines do. The title screen offers Solo or Online, and for each, Individual (free-for-all) or Team (red and blue, each with a home half). Online uses Supabase Realtime broadcast and presence only: the oldest player in the room runs the match, everyone else sends inputs, and bots fill the empty slots. If the connection fails, the game rolls out alone and says so.
 
 There is no build step. `index.html` at the repository root loads everything with relative paths, so it works on GitHub Pages under `/tank-world/` and on a pinned preview such as `https://rawcdn.githack.com/ErdTheTurd/tank-world/<sha>/index.html`.
 
@@ -25,7 +25,7 @@ Open `http://127.0.0.1:8765/`.
 | New hull | `Z` `X` `C` when a choice is offered, at levels 10, 20, and 30. |
 | Pause | `Esc` or **Hold**. |
 
-A nickname stays in `localStorage` on this browser. Nothing is sent anywhere.
+A nickname stays in `localStorage` on this browser. Online play sends that nickname (letters, numbers, and spaces only) plus a random per-tab id. Nothing is written to a database.
 
 ## Hulls
 

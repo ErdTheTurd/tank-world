@@ -25,6 +25,10 @@
       <form id="play-form">
         <label for="nick">Your name</label>
         <input id="nick" name="nick" maxlength="14" autocomplete="nickname" enterkeyhint="done" placeholder="Wanderer">
+        <div class="link" role="radiogroup" aria-label="Connection">
+          <button type="button" id="link-solo" class="on" aria-pressed="true">Solo</button>
+          <button type="button" id="link-online" aria-pressed="false">Online</button>
+        </div>
         <div class="mode" role="radiogroup" aria-label="Mode">
           <button type="button" id="mode-ffa" aria-pressed="true">Individual</button>
           <button type="button" id="mode-team" aria-pressed="false">Team</button>
@@ -73,6 +77,19 @@
       <p id="banner-main"></p>
     </div>
     <p id="toast" hidden></p>
+
+    <div id="lobby" class="sheet-wrap" hidden>
+      <div class="sheet" role="dialog" aria-labelledby="lobby-title">
+        <p class="eyebrow">the list</p>
+        <h2 id="lobby-title">Waiting</h2>
+        <p id="lobby-timer" class="sheet-copy"></p>
+        <ul id="lobby-list"></ul>
+        <div class="actions">
+          <button type="button" class="stamp rust" id="start-now">Start now</button>
+          <button type="button" class="stamp" id="lobby-leave">Back</button>
+        </div>
+      </div>
+    </div>
 
     <div id="choice" hidden>
       <p class="choice-kicker">The hull can change. Pick one.</p>

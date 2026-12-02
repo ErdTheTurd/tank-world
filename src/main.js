@@ -1,9 +1,10 @@
-import { blankCmd, createWorld, debugAward, debugKill, step } from "./sim/world.js";
+import { blankCmd, claimSlot, createWorld, debugAward, debugKill, localTank, releaseSlot, step } from "./sim/world.js";
 import { createInput } from "./input.js";
 import { createUi } from "./ui.js";
 import { createView, drawTitlePlate, drawWorld, eatEvents, screenToWorld } from "./render/view.js";
 import { audioResume, playHit, playLevel, playShatter, playShot, setAudioEnabled } from "./audio.js";
 import { EV_HURT, EV_LEVEL, EV_SHATTER, EV_SHOT } from "./sim/constants.js";
+import { applySnap, blendPoses, poseOf } from "./net/protocol.js";
 
 const canvas = document.getElementById("view");
 const ctx = canvas.getContext("2d", { alpha: false });
@@ -22,21 +23,185 @@ let world = null;
 let phase = "title";
 let acc = 0;
 let last = 0;
+let session = null;
+let hosting = false;
+let clientView = null;
+let olderPose = null;
+let newerPose = null;
 const STEP = 1 / 60;
 const params = new URLSearchParams(location.search);
 
-const ui = createUi({
-  start(mode, name) {
-    world = createWorld({ mode, name, seed: (Math.random() * 0x7fffffff) | 0 });
-    view.camX = world.tanks[0].x;
-    view.camY = world.tanks[0].y;
+function solo(mode, name) {
+  leaveOnline();
+  world = createWorld({ mode, name, seed: (Math.random() * 0x7fffffff) | 0 });
+  view.camX = world.tanks[0].x;
+  view.camY = world.tanks[0].y;
+  hosting = false;
+  phase = "play";
+  acc = 0;
+  audioResume();
+  ui.setPhase(phase);
+}
+
+function leaveOnline() {
+  if (session) {
+    const s = session;
+    session = null;
+    s.leave();
+  }
+  hosting = false;
+  clientView = null;
+  olderPose = null;
+  newerPose = null;
+}
+
+function ensureMatch() {
+  if (!session) return;
+  if (session.isHost()) {
+    if (!world || clientView) {
+      if (clientView) {
+        world = clientView;
+        clientView = null;
+      } else {
+        world = createWorld({
+          mode: session.mode,
+          name: session.name,
+          seed: (Math.random() * 0x7fffffff) | 0,
+          online: true,
+          sessionId: session.sid,
+        });
+      }
+      view.camX = localTank(world).x;
+      view.camY = localTank(world).y;
+    }
+    hosting = true;
     phase = "play";
-    acc = 0;
+    ui.setPhase("play");
+    for (const p of session.present.values()) {
+      if (p.sid !== session.sid) claimSlot(world, p.sid, p.name);
+    }
+    session.markPlaying();
+    session.noteJoin();
+  } else {
+    phase = "play";
+    ui.setPhase("play");
+  }
+  acc = 0;
+}
+
+async function playOnline(mode, name) {
+  leaveOnline();
+  phase = "connecting";
+  ui.setPhase("title");
+  ui.notice("Finding a room…");
+  let createSession;
+  try {
+    ({ createSession } = await import("./net/session.js"));
+  } catch (err) {
+    ui.notice("Online is unavailable. Rolling out alone.");
+    solo(mode, name);
+    return;
+  }
+  const fixed = params.get("room");
+  session = createSession({
+    onPresence(ev) {
+      if (!session) return;
+      if (hosting && world) {
+        for (let i = 0; i < ev.left.length; i++) releaseSlot(world, ev.left[i]);
+        for (let i = 0; i < ev.joined.length; i++) {
+          const id = ev.joined[i];
+          if (id === session.sid) continue;
+          const meta = ev.present.get(id);
+          claimSlot(world, id, meta ? meta.name : "Wanderer");
+        }
+        if (ev.joined.length) session.noteJoin();
+      } else if (ev.left.length && world) {
+        for (let i = 0; i < ev.left.length; i++) {
+          const gone = ev.left[i];
+          for (let t = 0; t < world.tankN; t++) {
+            if (world.tanks[t].sessionId === gone) world.tanks[t].alive = false;
+          }
+        }
+      }
+      if (ev.becameHost && world && phase === "play") {
+        hosting = true;
+        clientView = null;
+        world.online = true;
+        world.localSid = session.sid;
+        session.noteJoin();
+      }
+      if (ev.becameHost && phase === "lobby") {
+        if (!session.startsAt) session.beginLobby();
+        else session.broadcastLobby();
+      }
+      if (phase === "lobby") ui.showLobby(session.info());
+    },
+    onLobby(msg) {
+      if (!session) return;
+      if (msg.phase === "playing") {
+        if (phase !== "play") ensureMatch();
+      } else if (phase !== "play") {
+        phase = "lobby";
+        ui.setPhase("lobby");
+        ui.showLobby(session.info());
+      }
+    },
+    onStartNow() {
+      ensureMatch();
+    },
+    onSnap(msg) {
+      if (!session || hosting) return;
+      if (!clientView) {
+        clientView = createWorld({
+          mode: session.mode,
+          name: session.name,
+          seed: 1,
+          online: true,
+          sessionId: session.sid,
+        });
+      }
+      olderPose = newerPose;
+      applySnap(clientView, msg);
+      newerPose = poseOf(clientView);
+      if (!olderPose) olderPose = newerPose;
+      world = clientView;
+      if (phase !== "play") {
+        phase = "play";
+        hosting = false;
+        ui.setPhase("play");
+      }
+    },
+    onOverfill() {
+      ui.notice("That room filled. Trying another…");
+    },
+  });
+  try {
+    await session.quickPlay(mode, name, fixed || undefined);
+  } catch (err) {
+    leaveOnline();
+    ui.notice("Online is unavailable. Rolling out alone.");
+    solo(mode, name);
+    return;
+  }
+  ui.notice("");
+  if (phase === "play") return;
+  if (session.isHost()) session.beginLobby();
+  phase = "lobby";
+  ui.setPhase("lobby");
+  ui.showLobby(session.info());
+}
+
+const ui = createUi({
+  start(mode, name, link) {
     audioResume();
-    ui.setPhase(phase);
+    if (link === "online") playOnline(mode, name);
+    else solo(mode, name);
+  },
+  startNow() {
+    if (session) session.requestStart();
   },
   pause() {
-    if (phase === "play" && world && !world.playerDead) {
+    if (phase === "play" && world && !session && !world.playerDead) {
       phase = "pause";
       ui.setPhase(phase);
     }
@@ -48,18 +213,22 @@ const ui = createUi({
     }
   },
   menu() {
+    leaveOnline();
     phase = "title";
     world = null;
     ui.setPhase(phase);
   },
   respawn() {
     cmd.respawn = true;
+    if (session && !session.isHost()) session.sendAction("respawn");
   },
   upgrade(i) {
     cmd.upgrade = i;
+    if (session && !session.isHost()) session.sendAction("upgrade", i);
   },
   choose(i) {
     cmd.classKey = i;
+    if (session && !session.isHost()) session.sendAction("class", i);
   },
   toggleAuto() {
     input.setAuto(!input.state.auto);
@@ -103,20 +272,21 @@ function fit() {
 }
 
 function soundsFrom(worldNow) {
-  const player = worldNow.tanks[0];
+  const player = localTank(worldNow);
+  if (!player) return;
   let shots = 0;
   for (let i = 0; i < worldNow.evN; i++) {
     const e = worldNow.events[i];
-    if (e.type === EV_SHOT && e.a === 0 && shots < 2) {
+    if (e.type === EV_SHOT && e.a === player.index && shots < 2) {
       playShot();
       shots++;
-    } else if (e.type === EV_HURT && e.a === 0) {
+    } else if (e.type === EV_HURT && e.a === player.index) {
       playHit();
     } else if (e.type === EV_SHATTER && player.alive) {
       const dx = e.x - player.x;
       const dy = e.y - player.y;
       if (dx * dx + dy * dy < 240 * 240) playShatter();
-    } else if (e.type === EV_LEVEL && e.a === 0) {
+    } else if (e.type === EV_LEVEL && e.a === player.index) {
       playLevel();
     }
   }
@@ -130,7 +300,7 @@ function frame(now) {
   ui.setTouch(touch);
   document.getElementById("zones").hidden = !touch;
 
-  if (input.takePause()) {
+  if (input.takePause() && !session) {
     if (phase === "play" && world && !world.playerDead) {
       phase = "pause";
       ui.setPhase(phase);
@@ -140,25 +310,45 @@ function frame(now) {
     }
   }
 
+  if (phase === "lobby" && session) {
+    if (session.isHost() && session.startsAt && Date.now() >= session.startsAt) ensureMatch();
+    if (session.isHost() && Math.floor(now / 1000) !== Math.floor((now - dt * 1000) / 1000)) session.broadcastLobby();
+    ui.showLobby(session.info());
+  }
+
   if (phase === "play" && world) {
     input.sample(cmd, (sx, sy, out) => screenToWorld(view, sx, sy, out));
-    const player = world.tanks[0];
-    if (cmd._stick) {
+    const player = localTank(world);
+    if (cmd._stick && player) {
       const m = Math.hypot(cmd._stickX, cmd._stickY) || 1;
       cmd.aimX = player.x + (cmd._stickX / m) * 320;
       cmd.aimY = player.y + (cmd._stickY / m) * 320;
     }
-    if (world.tanks[0].alive) world.time += dt;
-    world.evN = 0;
-    acc += dt;
-    let n = 0;
-    while (acc >= STEP && n < 4) {
-      step(world, STEP, cmd);
-      acc -= STEP;
-      n++;
+    const simHere = !session || hosting;
+    if (simHere) {
+      if (session) world.inbox = session.inbox;
+      if (player && player.alive) world.time += dt;
+      world.evN = 0;
+      acc += dt;
+      let n = 0;
+      while (acc >= STEP && n < 4) {
+        step(world, STEP, cmd);
+        acc -= STEP;
+        n++;
+      }
+      if (session && hosting) session.broadcastSnap(world);
+      soundsFrom(world);
+      eatEvents(world, view);
+    } else if (clientView && newerPose && olderPose) {
+      session.sendInput(cmd);
+      if (cmd.respawn) session.sendAction("respawn");
+      if (cmd.upgrade >= 0) session.sendAction("upgrade", cmd.upgrade);
+      if (cmd.classKey >= 0) session.sendAction("class", cmd.classKey);
+      const span = newerPose.at - olderPose.at || 1;
+      const f = Math.max(0, Math.min(1, (now - 90 - olderPose.at) / span));
+      blendPoses(clientView, olderPose, newerPose, f, now, cmd);
+      world = clientView;
     }
-    soundsFrom(world);
-    eatEvents(world, view);
     ui.sync(world, dt);
   } else if (phase === "pause" && world) {
     ui.sync(world, dt);
@@ -187,7 +377,7 @@ function frame(now) {
     view.sticks = null;
   }
 
-  if (phase === "title" || !world) {
+  if (phase === "title" || phase === "lobby" || phase === "connecting" || !world) {
     const stage = document.getElementById("title-stage");
     const rect = stage.getBoundingClientRect();
     drawTitlePlate(ctx, view, rect, now / 1000);
@@ -200,10 +390,48 @@ function frame(now) {
 
 document.addEventListener("pointerdown", () => audioResume(), { once: false });
 
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && session) {
+    leaveOnline();
+    phase = "title";
+    world = null;
+    ui.setPhase("title");
+    ui.notice("Left the room while the tab was hidden.");
+  }
+});
+window.addEventListener("pagehide", () => {
+  if (session) leaveOnline();
+});
+
+window.__tank = {
+  getPhase: () => phase,
+  info: () => (session ? session.info() : null),
+  startNow: () => session && session.requestStart(),
+  shortenLobby: (ms) => session && session.shortenLobby(ms),
+  players: () =>
+    world
+      ? world.tanks
+          .filter((t) => t.sessionId)
+          .map((t) => ({
+            name: t.name,
+            x: Math.round(t.x),
+            y: Math.round(t.y),
+            team: t.team,
+            alive: t.alive,
+            sid: t.sessionId,
+          }))
+      : [],
+  me: () => {
+    const t = world ? localTank(world) : null;
+    return t ? { name: t.name, x: Math.round(t.x), y: Math.round(t.y), team: t.team, alive: t.alive } : null;
+  },
+  shells: () => (world ? world.shells.filter((s) => s.alive).length : 0),
+};
+
 if (params.has("debug")) {
   window.TW = {
     award(xp) {
-      if (world) debugAward(world, xp);
+      if (world && (!session || hosting)) debugAward(world, xp);
     },
     kill() {
       if (world) debugKill(world);
@@ -212,6 +440,10 @@ if (params.has("debug")) {
       return world;
     },
   };
+}
+
+if (params.get("online") === "1") {
+  playOnline(params.get("mode") === "team" ? "teams" : "ffa", params.get("nick") || "Wanderer");
 }
 
 requestAnimationFrame(frame);
