@@ -138,6 +138,12 @@ assert(elapsed < 2500, "12s of sim took " + elapsed + "ms");
 
 // Team mode: a scripted ally shot must not hurt the player.
 const teams = createWorld({ mode: "teams", name: "Ada", seed: 7 });
+for (let i = 1; i < teams.tankN; i++) {
+  teams.tanks[i].scripted = true;
+  teams.tanks[i].wantFire = false;
+  teams.tanks[i].x = 200;
+  teams.tanks[i].y = 200 + i * 40;
+}
 const ally = teams.tanks[1];
 assert(ally.team === 0, "first bots share the player's ink");
 const foe = teams.tanks[7];

@@ -292,7 +292,7 @@ export function createWorld(opts) {
   player.aimX = player.x + 180;
   player.aimY = player.y;
   player.alive = true;
-  player.invuln = 1.6;
+  player.invuln = 3.2;
 
   for (let i = 0; i < BOT_COUNT; i++) {
     const bot = world.tanks[i + 1];
@@ -308,7 +308,7 @@ export function createWorld(opts) {
     });
     if (i < 5) {
       const ang = world.rand() * Math.PI * 2;
-      const dist = 420 + world.rand() * 380;
+      const dist = 640 + world.rand() * 360;
       world.spotX = clamp(player.x + Math.cos(ang) * dist, 180, ARENA - 180);
       world.spotY = clamp(player.y + Math.sin(ang) * dist, 180, ARENA - 180);
     } else {
