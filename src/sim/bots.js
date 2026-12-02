@@ -234,7 +234,7 @@ export function controlBot(world, tank, dt) {
   tank.noiseT -= dt;
   if (tank.noiseT <= 0) {
     tank.noiseT = 0.16 + world.rand() * 0.12;
-    tank.noise = (world.rand() - 0.5) * tank.aimJitter * (world.time >= 60 ? 0.45 : 1);
+    tank.noise = (world.rand() - 0.5) * tank.aimJitter * (world.time >= 60 ? 0.08 : 1);
   }
   if (tank.mode === "wander") {
     tank.wanderT -= dt;
@@ -286,8 +286,9 @@ export function controlBot(world, tank, dt) {
     const lead = dist / (tank.shellSpeed || 500);
     const vx = target.vx || 0;
     const vy = target.vy || 0;
-    ax = target.x + vx * lead * 0.82 - tank.x;
-    ay = target.y + vy * lead * 0.82 - tank.y;
+    const leadScale = world.time >= 60 && !target.isBot ? 1.05 : 0.82;
+    ax = target.x + vx * lead * leadScale - tank.x;
+    ay = target.y + vy * lead * leadScale - tank.y;
     haveAim = true;
   } else {
     sx = tank.wanderX - tank.x;

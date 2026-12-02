@@ -210,6 +210,7 @@ export function createUi(handlers, wallet) {
     writeStore("tankworld-name", name);
     handlers.start(mode, name, link);
   });
+  $("roll").disabled = false;
   $("pause").addEventListener("click", () => handlers.pause());
   $("resume").addEventListener("click", () => handlers.resume());
   $("quit").addEventListener("click", () => {

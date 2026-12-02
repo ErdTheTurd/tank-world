@@ -43,9 +43,16 @@ if (!window.__twHurtGranted && params.has("hurt") && (hurtRaw === "" || hurtRaw 
   window.__twHurtGranted = true;
   hurtTest = true;
 }
-if (params.has("coins") || params.has("hurt")) {
+const demoRaw = params.get("hitdemo");
+let hitDemo = false;
+if (!window.__twHitDemo && params.has("hitdemo") && (demoRaw === "" || demoRaw === "1" || Number(demoRaw) === 1)) {
+  window.__twHitDemo = true;
+  hitDemo = true;
+}
+if (params.has("coins") || params.has("hurt") || params.has("hitdemo")) {
   params.delete("coins");
   params.delete("hurt");
+  params.delete("hitdemo");
   const parts = [];
   for (const [key, value] of params.entries()) {
     parts.push(value === "" ? key : key + "=" + encodeURIComponent(value));
@@ -55,7 +62,9 @@ if (params.has("coins") || params.has("hurt")) {
 }
 
 function armHurt(world) {
-  if (!hurtTest || !world) return;
+  if (!world) return;
+  if (hitDemo) world.hitDemo = true;
+  if (!hurtTest) return;
   world.hurtFrac = 0.25;
   if (world.hurtArmed) return;
   world.hurtArmed = true;

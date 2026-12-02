@@ -24,7 +24,7 @@
       <p class="eyebrow">Field manual no. 1 · inked locally</p>
       <h1>Tank World</h1>
       <p class="lede">Twelve machines are already on the paper. They farm the stones, pick fights, and leave when they start to leak.</p>
-      <form id="play-form">
+      <form id="play-form" onsubmit="return false">
         <label for="nick">Your name</label>
         <input id="nick" name="nick" maxlength="14" autocomplete="nickname" enterkeyhint="done" placeholder="Wanderer">
         <div class="link" role="radiogroup" aria-label="Connection">
@@ -37,7 +37,7 @@
         </div>
         <p id="mode-note">Free-for-all. Every hull for itself.</p>
         <div class="actions">
-          <button type="submit" class="stamp rust" id="roll">Roll out</button>
+          <button type="submit" class="stamp rust" id="roll" disabled>Roll out</button>
           <button type="button" class="stamp" id="stall">The stall</button>
         </div>
       </form>

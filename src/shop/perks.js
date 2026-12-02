@@ -9,7 +9,7 @@ const STARTS = [0, 5, 10, 15];
 
 export const PERKS = [
   { id: "hp", name: "Plate", stat: "max health", base: 100, step: 0.08, prices: [250, 700, 1800], digits: 0 },
-  { id: "regen", name: "Mend", stat: "regen", base: 2.15, step: 0.08, prices: [250, 700, 1800], digits: 2 },
+  { id: "regen", name: "Mend", stat: "regen", base: 5.55, step: 0.08, prices: [250, 700, 1800], digits: 2 },
   { id: "dmg", name: "Punch", stat: "shell damage", base: 17, step: 0.08, prices: [280, 760, 1900], digits: 1 },
   { id: "reload", name: "Crank", stat: "reload seconds", base: 0.58, step: 0.08, prices: [280, 760, 1900], digits: 2, lower: true },
   { id: "move", name: "Stride", stat: "move", base: 208, step: 0.08, prices: [250, 700, 1800], digits: 0 },

@@ -138,11 +138,11 @@ export function eatEvents(world, view) {
       else view.tankFlash[idx] = 1;
       burst(view, 1, e.x, e.y, view.reduce ? 2 : 7, 90, 0.32, 3.1, 1);
       if (player && idx === player.index) {
-        view.playerFlash = 0.12;
+        view.playerFlash = 0.16;
         const nx = e.nx || 0;
         const ny = e.ny || -1;
         splatter(view, e.x, e.y, nx, ny);
-        if (e.b > 0.5) spawn(view, 10, e.x, e.y - 16, nx * 8, (view.reduce ? 0 : -40) + ny * 6, view.reduce ? 0.4 : 0.62, Math.max(1, Math.round(e.b)), 0);
+        if (e.b > 0.5) spawn(view, 10, e.x, e.y - 16, nx * 8, (view.reduce ? 0 : -22) + ny * 6, 0.7, Math.max(1, Math.round(e.b)), 0);
         if (!view.reduce && e.b > 0) view.shake = Math.min(8, view.shake + Math.min(7.5, 1.4 + e.b * 0.16));
       }
     } else if (e.type === EV_SHATTER) {
@@ -715,6 +715,7 @@ function drawParticles(ctx, view) {
       ctx.ellipse(0, 0, p.r * (1.15 + p.tint * 0.25), p.r * 0.7, 0.35, 0, Math.PI * 2);
       ctx.fill();
     } else if (p.kind === 10) {
+      ctx.globalAlpha = Math.min(1, a * 1.8);
       ctx.fillStyle = "#6e3422";
       ctx.font = '700 16px "Fraunces TW", serif';
       ctx.textAlign = "center";
