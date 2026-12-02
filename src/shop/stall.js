@@ -14,7 +14,25 @@ export function mountStall(wallet, hooks) {
   const title = document.getElementById("title");
   let selected = "soot";
   let open = false;
+  let raf = 0;
   const cards = [];
+  const reduceMq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let reduce = reduceMq.matches;
+  reduceMq.addEventListener?.("change", () => {
+    reduce = reduceMq.matches;
+    if (open) startShow();
+  });
+
+  function startShow() {
+    cancelAnimationFrame(raf);
+    const draw = (now) => {
+      if (!open) return;
+      paintStage(stage, itemById(selected), wallet.look(), (now || 0) / 1000, reduce);
+      if (!reduce) raf = requestAnimationFrame(draw);
+    };
+    if (reduce) draw(0);
+    else raf = requestAnimationFrame(draw);
+  }
 
   function select(id) {
     selected = id;
@@ -26,7 +44,7 @@ export function mountStall(wallet, hooks) {
     purse.textContent = "Purse  " + wallet.coins();
     if (item) {
       blurb.textContent = item.name + ". " + item.blurb;
-      paintStage(stage, item, wallet.look());
+      if (reduce) paintStage(stage, item, wallet.look(), 0, true);
     }
     const owned = item && wallet.owns(item.id);
     const on = item && wallet.equipped(item.slot) === item.id;
@@ -155,12 +173,14 @@ export function mountStall(wallet, hooks) {
       title.hidden = true;
       document.body.classList.add("stall");
       api.refresh();
+      startShow();
       const current = cards.find((c) => c.dataset.id === selected) || act;
       current.focus();
     },
     close() {
       if (!open) return;
       open = false;
+      cancelAnimationFrame(raf);
       root.hidden = true;
       document.body.classList.remove("stall");
       if (hooks.phase && hooks.phase() === "title") title.hidden = false;

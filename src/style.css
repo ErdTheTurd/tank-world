@@ -700,7 +700,7 @@ body.stall { touch-action: auto; }
 }
 .ware.on { background: var(--sheet); box-shadow: var(--shadow); }
 .ware.worn { border-style: dashed; }
-.ware-fig { width: 100%; height: 64px; display: block; }
+.ware-fig { width: 100%; height: 78px; display: block; }
 .ware-name { display: block; font-family: var(--display); font-size: 16px; line-height: 1; margin-top: 2px; }
 .ware .tag {
   display: block;
@@ -732,8 +732,8 @@ body.stall { touch-action: auto; }
   #shop .sheet.stall { padding: 8px 10px 10px; }
   #shop h2 { font-size: 32px; }
   .stall-top { grid-template-columns: minmax(0, 1fr) 150px; }
-  #shop-preview { height: 86px; }
+  #shop-preview { height: 96px; }
   #shop-blurb { display: none; }
-  .ware-fig { height: 42px; }
+  .ware-fig { height: 58px; }
   .ware { width: 118px; padding: 4px; }
 }

@@ -231,37 +231,45 @@ function paintPattern(ctx, id, cls) {
   ctx.lineWidth = 1;
   ctx.lineCap = "round";
   if (id === "ruled") {
-    ctx.globalAlpha = 0.55;
-    ctx.lineWidth = 1.25;
-    for (let y = cy - box.ry + 7; y < cy + box.ry - 3; y += 5.5) {
-      const wob = Math.sin(y * 0.8) * 0.7;
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 3.6;
+    for (let y = cy - box.ry + 8; y < cy + box.ry - 2; y += 7.2) {
+      const wob = Math.sin(y * 0.9) * 0.8;
       ctx.beginPath();
-      ctx.moveTo(cx - box.rx + 6, y);
-      ctx.quadraticCurveTo(cx, y + wob, cx + box.rx - 6, y - wob * 0.5);
+      ctx.moveTo(cx - box.rx + 4, y);
+      ctx.quadraticCurveTo(cx, y + wob, cx + box.rx - 4, y - wob * 0.4);
       ctx.stroke();
     }
   } else if (id === "hatch") {
-    ctx.globalAlpha = 0.48;
-    ctx.lineWidth = 1.15;
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 3.3;
     ctx.beginPath();
-    for (let i = -5; i <= 5; i++) {
-      const o = i * 9;
-      const j = Math.sin(i * 1.7) * 1.4;
-      ctx.moveTo(cx - box.rx + 2, cy + o + j);
-      ctx.lineTo(cx + box.rx - 2, cy + o - 16 - j);
-      ctx.moveTo(cx - box.rx + 2, cy + o - j);
-      ctx.lineTo(cx + box.rx - 2, cy + o + 16 + j);
+    for (let i = -3; i <= 3; i++) {
+      const o = i * 12;
+      const j = Math.sin(i * 1.7) * 1.6;
+      ctx.moveTo(cx - box.rx + 1, cy + o + j);
+      ctx.lineTo(cx + box.rx - 1, cy + o - 20 - j);
+      ctx.moveTo(cx - box.rx + 1, cy + o - j);
+      ctx.lineTo(cx + box.rx - 1, cy + o + 20 + j);
     }
     ctx.stroke();
   } else if (id === "stipple") {
     const rnd = makeRand(77);
-    ctx.globalAlpha = 0.75;
-    for (let i = 0; i < 64; i++) {
+    ctx.globalAlpha = 1;
+    for (let i = 0; i < 48; i++) {
       const x = cx - box.rx + 6 + rnd() * (box.rx * 2 - 12);
       const y = cy - box.ry + 5 + rnd() * (box.ry * 2 - 10);
+      const rad = 2.2 + rnd() * 1.5;
       ctx.beginPath();
-      ctx.arc(x, y, 0.55 + rnd() * 0.85, 0, Math.PI * 2);
-      ctx.fill();
+      if (rnd() < 0.25) {
+        ctx.moveTo(x - rad, y);
+        ctx.lineTo(x + rad * 0.6, y + rad * 0.8);
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      } else {
+        ctx.arc(x, y, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
   ctx.restore();
@@ -293,53 +301,67 @@ export function getHull(classId, paintIndex, variant, skin) {
   return sprite;
 }
 
+function inkMark(ctx) {
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = RUST;
+  ctx.lineWidth = 3.6;
+  ctx.stroke();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
 export function drawDecal(ctx, id, barrel) {
   if (!barrel || (id !== "chevron" && id !== "tally")) return;
   const len = barrel.length;
   ctx.save();
   ctx.translate(0, barrel.oy || 0);
   ctx.rotate(barrel.angle || 0);
-  ctx.strokeStyle = INK;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
   if (id === "chevron") {
-    const x = len * 0.58;
-    ctx.beginPath();
-    ctx.moveTo(x, -5.5);
-    ctx.lineTo(x + 8, 0);
-    ctx.lineTo(x, 5.5);
-    ctx.lineWidth = 1.7;
-    ctx.stroke();
-  } else {
-    const x0 = len * 0.34;
-    ctx.beginPath();
-    ctx.lineWidth = 1.3;
-    for (let i = 0; i < 4; i++) {
-      const x = x0 + i * 4.6;
-      ctx.moveTo(x, -3.6);
-      ctx.lineTo(x + 1.4, 3.8);
+    for (let n = 0; n < 2; n++) {
+      const x = len * 0.4 + n * 12;
+      ctx.beginPath();
+      ctx.moveTo(x, -9);
+      ctx.lineTo(x + 13, 0);
+      ctx.lineTo(x, 9);
+      inkMark(ctx);
     }
-    ctx.stroke();
+  } else {
+    const x0 = len * 0.22;
+    for (let i = 0; i < 5; i++) {
+      const x = x0 + i * 5.8;
+      ctx.beginPath();
+      ctx.moveTo(x, -8);
+      ctx.lineTo(x + 2.4, 8);
+      inkMark(ctx);
+    }
   }
   ctx.restore();
 }
 
 export function drawTreadNotches(ctx, rx, ry) {
-  const len = rx * 0.7;
-  const wid = Math.max(6, ry * 0.28);
+  const len = rx * 0.78;
+  const wid = Math.max(8, ry * 0.34);
   ctx.save();
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 1.3;
-  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
   for (let side = -1; side <= 1; side += 2) {
-    const y = side * (ry + wid * 0.72);
-    ctx.beginPath();
+    const y = side * (ry + wid * 0.55);
     for (let i = -2; i <= 2; i++) {
-      const x = i * (len * 0.28);
-      ctx.moveTo(x, y - 3.2);
-      ctx.lineTo(x + 2.4, y + 3.2);
+      const x = i * (len * 0.34);
+      const h = wid * 0.95;
+      ctx.beginPath();
+      ctx.moveTo(x - 2.2, y - h * 0.42);
+      ctx.lineTo(x + 4.2, y - h * 0.12);
+      ctx.lineTo(x + 2.6, y + h * 0.46);
+      ctx.lineTo(x - 3.4, y + h * 0.16);
+      ctx.closePath();
+      ctx.fillStyle = BONE;
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
     }
-    ctx.stroke();
   }
   ctx.restore();
 }

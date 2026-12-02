@@ -1,4 +1,4 @@
-/** Stall previews. Same pen as the field, drawn once per selection. */
+/** Stall previews. Cards are still. The stage tank turns and fires. */
 
 import { CLASSES } from "../sim/classes.js";
 import {
@@ -32,83 +32,154 @@ function fit(canvas) {
   return { ctx, w, h };
 }
 
-function tankAt(ctx, look, x, y, sc) {
+function emptyLook() {
+  return { hull: "", decal: "", trail: "", scatter: "", plate: "" };
+}
+
+function tankAt(ctx, look, x, y, sc, pose) {
+  const body = pose ? pose.body : -0.2;
+  const turret = pose ? pose.turret : 0.1;
+  const recoil = pose ? pose.recoil : 0;
   const paint = PAINTS[0];
   const box = hullBox("std");
+  const barrel = CLASSES.scuff.barrels[0];
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(sc, sc);
-  drawTreads(ctx, box.rx, box.ry, 4);
+  ctx.rotate(body);
+  drawTreads(ctx, box.rx, box.ry, pose ? pose.track : 4);
   if (look.decal === "notches") drawTreadNotches(ctx, box.rx, box.ry);
   const hull = getHull("scuff", 0, 1, look.hull);
   ctx.drawImage(hull.canvas, -hull.lw / 2, -hull.lh / 2, hull.lw, hull.lh);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(sc, sc);
+  ctx.rotate(turret);
   drawTurret(ctx, paint, 2, 0);
-  const barrel = CLASSES.scuff.barrels[0];
-  drawBarrel(ctx, barrel, 0);
+  ctx.translate(-recoil, 0);
+  drawBarrel(ctx, barrel, recoil * 0.15);
   if (look.decal === "chevron" || look.decal === "tally") drawDecal(ctx, look.decal, barrel);
   ctx.restore();
 }
 
-function trailAt(ctx, style, x, y) {
-  ctx.save();
+function frameOf(ctx, x, y, w, h) {
   ctx.translate(x, y);
+  ctx.beginPath();
+  ctx.moveTo(-w / 2 + 2, -h / 2);
+  ctx.lineTo(w / 2 - 1, -h / 2 + 1);
+  ctx.lineTo(w / 2, h / 2 - 1);
+  ctx.lineTo(-w / 2 + 1, h / 2);
+  ctx.closePath();
+  ctx.fillStyle = BONE;
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  ctx.clip();
+}
+
+function finishSwatch(ctx, skin, x, y, w, h) {
+  ctx.save();
+  frameOf(ctx, x, y, w, h);
+  const hull = getHull("scuff", 0, 1, skin);
+  const zoom = Math.max(w, h) / 26;
+  ctx.scale(zoom, zoom);
+  ctx.drawImage(hull.canvas, -hull.lw / 2 + 6, -hull.lh / 2 + 2, hull.lw, hull.lh);
+  ctx.restore();
+}
+
+function barrelClose(ctx, id, x, y, w, h) {
+  ctx.save();
+  frameOf(ctx, x, y, w, h);
+  const sc = Math.min(w, h) / 28;
+  ctx.scale(sc, sc);
+  const barrel = CLASSES.scuff.barrels[0];
+  ctx.translate(-barrel.length * 0.45, 0);
+  drawBarrel(ctx, barrel, 0);
+  drawDecal(ctx, id, barrel);
+  ctx.restore();
+}
+
+function treadClose(ctx, x, y, w, h) {
+  ctx.save();
+  frameOf(ctx, x, y, w, h);
+  ctx.fillStyle = "#2c261f";
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+  const box = hullBox("std");
+  const band = Math.max(8, box.ry * 0.34);
+  const sc = Math.min((w * 0.92) / (box.rx * 1.9), (h * 0.78) / (band * 1.6));
+  ctx.scale(sc, sc);
+  ctx.translate(0, box.ry + band * 0.55);
+  drawTreads(ctx, box.rx, box.ry, 3);
+  drawTreadNotches(ctx, box.rx, box.ry);
+  ctx.restore();
+}
+
+function trailStroke(ctx, style, pts) {
+  if (!pts.length) return;
+  ctx.save();
   ctx.strokeStyle = INK;
   ctx.fillStyle = INK;
-  ctx.lineWidth = 2;
   ctx.lineCap = "round";
+  ctx.lineWidth = 2.4;
   if (style === "dotted") {
-    for (let i = 0; i < 6; i++) {
-      ctx.globalAlpha = 0.45 + (i % 3) * 0.15;
+    for (let i = 0; i < pts.length; i++) {
+      ctx.globalAlpha = 0.55 + (i % 2) * 0.35;
       ctx.beginPath();
-      ctx.arc(-28 + i * 11, Math.sin(i * 1.3) * 3, 2.1, 0, Math.PI * 2);
+      ctx.arc(pts[i].x, pts[i].y, 2.4, 0, Math.PI * 2);
       ctx.fill();
     }
-  } else if (style === "dashed") {
+  } else if (style === "blot") {
+    for (let i = 0; i < pts.length; i++) {
+      ctx.globalAlpha = 0.45;
+      ctx.beginPath();
+      ctx.ellipse(pts[i].x, pts[i].y, 6, 3.4, i * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    ctx.globalAlpha = 0.8;
     ctx.beginPath();
-    ctx.setLineDash([7, 6]);
-    ctx.moveTo(-34, 2);
-    ctx.quadraticCurveTo(0, -6, 34, 1);
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    if (style === "dashed") ctx.setLineDash([7, 6]);
     ctx.stroke();
     ctx.setLineDash([]);
-  } else if (style === "blot") {
-    for (let i = 0; i < 4; i++) {
-      ctx.globalAlpha = 0.35;
-      ctx.beginPath();
-      ctx.ellipse(-24 + i * 16, (i % 2) * 3, 7, 4.2, i * 0.4, 0, Math.PI * 2);
-      ctx.fill();
-    }
   }
   ctx.restore();
 }
 
-function scatterAt(ctx, style, x, y) {
+function scatterAt(ctx, style, x, y, spread) {
+  const s = spread == null ? 1 : spread;
   ctx.save();
   ctx.translate(x, y);
   ctx.strokeStyle = INK;
   ctx.fillStyle = style === "burst" ? INK : BONE;
-  ctx.lineWidth = 1.2;
+  ctx.lineWidth = 1.4;
   if (style === "scraps") {
     for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
       ctx.save();
+      ctx.translate(Math.cos(a) * 16 * s, Math.sin(a) * 12 * s);
       ctx.rotate(i * 0.7);
-      ctx.translate(8 + i * 4, (i - 2) * 6);
-      ctx.fillRect(-7, -3, 14, 6);
-      ctx.strokeRect(-7, -3, 14, 6);
+      ctx.fillRect(-8, -3.5, 16, 7);
+      ctx.strokeRect(-8, -3.5, 16, 7);
       ctx.restore();
     }
   } else if (style === "ticks") {
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
       ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * 8, Math.sin(a) * 8);
-      ctx.lineTo(Math.cos(a) * 18, Math.sin(a) * 18);
+      ctx.moveTo(Math.cos(a) * 6 * s, Math.sin(a) * 6 * s);
+      ctx.lineTo(Math.cos(a) * 18 * s, Math.sin(a) * 18 * s);
       ctx.stroke();
     }
   } else if (style === "burst") {
-    ctx.globalAlpha = 0.8;
+    ctx.globalAlpha = 0.85;
     for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.4;
       ctx.beginPath();
-      ctx.ellipse((i - 1.5) * 8, (i % 2) * 6 - 3, 8 + i, 5 + (i % 3), i, 0, Math.PI * 2);
+      ctx.ellipse(Math.cos(a) * 10 * s, Math.sin(a) * 8 * s, 7 + i, 4.5, a, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -123,8 +194,6 @@ function plateAt(ctx, style, x, y) {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = INK;
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 1.2;
   const w = ctx.measureText(label).width;
   if (style === "banner") drawPlateBack(ctx, 0, 0, w);
   ctx.fillText(label, 0, 0);
@@ -134,20 +203,39 @@ function plateAt(ctx, style, x, y) {
 
 export function paintThumb(canvas, item) {
   const { ctx, w, h } = fit(canvas);
-  const look = { hull: "", decal: "", trail: "", scatter: "", plate: "" };
+  const look = emptyLook();
   look[item.slot] = item.id;
-  if (item.slot === "trail") {
-    trailAt(ctx, item.id, w * 0.5, h * 0.55);
-  } else if (item.slot === "scatter") {
-    scatterAt(ctx, item.id, w * 0.5, h * 0.5);
-  } else if (item.slot === "plate") {
-    plateAt(ctx, item.id, w * 0.5, h * 0.55);
-  } else {
-    tankAt(ctx, look, w * 0.5, h * 0.58, Math.min(w, h) / 150);
-  }
+  const tankW = Math.min(h * 0.95, w * 0.36);
+  tankAt(ctx, look, tankW * 0.62, h * 0.56, tankW / 78);
+  const cx = tankW + (w - tankW) * 0.5;
+  const cw = Math.max(28, w - tankW - 8);
+  const ch = h - 8;
+  if (item.slot === "hull") finishSwatch(ctx, item.id, cx, h * 0.5, cw, ch);
+  else if (item.id === "chevron" || item.id === "tally") barrelClose(ctx, item.id, cx, h * 0.5, cw, ch);
+  else if (item.id === "notches") treadClose(ctx, cx, h * 0.5, cw, ch);
+  else if (item.slot === "trail") {
+    const pts = [];
+    for (let i = 0; i < 5; i++) pts.push({ x: cx - cw * 0.35 + i * (cw * 0.16), y: h * 0.5 + Math.sin(i) * 2 });
+    trailStroke(ctx, item.id, pts);
+  } else if (item.slot === "scatter") scatterAt(ctx, item.id, cx, h * 0.5, Math.min(1, ch / 40));
+  else if (item.slot === "plate") plateAt(ctx, item.id, cx, h * 0.52);
 }
 
-export function paintStage(canvas, item, equipped) {
+function shellAt(ctx, x, y, ang) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang);
+  ctx.fillStyle = "#d7c4a2";
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 7, 3.1, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function paintStage(canvas, item, equipped, time, still) {
   const { ctx, w, h } = fit(canvas);
   const look = {
     hull: equipped.hull || "",
@@ -157,9 +245,40 @@ export function paintStage(canvas, item, equipped) {
     plate: equipped.plate || "",
   };
   if (item) look[item.slot] = item.id;
-  const sc = Math.min(w * 0.42, h * 0.7) / 70;
-  tankAt(ctx, look, item && (item.slot === "trail" || item.slot === "scatter" || item.slot === "plate") ? w * 0.32 : w * 0.5, h * 0.58, sc);
-  if (look.trail) trailAt(ctx, look.trail, w * 0.72, h * 0.42);
-  if (look.scatter) scatterAt(ctx, look.scatter, w * 0.74, h * 0.62);
-  if (look.plate) plateAt(ctx, look.plate, w * 0.68, h * 0.22);
+  const t = still ? 0 : time || 0;
+  const body = still ? -0.35 : Math.sin(t * 0.75) * 0.5;
+  const turret = still ? 0.08 : 0.12 + Math.sin(t * 0.45) * 0.18;
+  const cycle = still ? 1 : (t % 1.7) / 1.7;
+  const recoil = !still && cycle < 0.1 ? (1 - cycle / 0.1) * 7 : 0;
+  const sc = Math.min(w * 0.34, h * 0.72) / 78;
+  const tx = w * 0.3;
+  const ty = h * 0.58;
+  const fly = still ? 0.5 : cycle < 0.08 ? -1 : Math.min(1, (cycle - 0.08) / 0.7);
+  if (look.scatter) {
+    const burst = still ? 0.65 : (t % 2.6) / 2.6;
+    if (burst < 0.62) scatterAt(ctx, look.scatter, tx, ty, 0.35 + burst);
+  }
+  tankAt(ctx, look, tx, ty, sc, { body, turret, recoil, track: t * 14 });
+  if (look.plate) plateAt(ctx, look.plate, tx, ty - 34 * sc - 8);
+  if (fly >= 0) {
+    const muzzle = 40 * sc;
+    const ox = tx + Math.cos(turret) * muzzle;
+    const oy = ty + Math.sin(turret) * muzzle;
+    const reach = Math.min(w * 0.42, 120);
+    const pts = [];
+    const steps = 6;
+    for (let i = 0; i < steps; i++) {
+      const u = fly - (steps - 1 - i) * 0.08;
+      if (u < 0) continue;
+      pts.push({
+        x: ox + Math.cos(turret) * reach * u,
+        y: oy + Math.sin(turret) * reach * u,
+      });
+    }
+    trailStroke(ctx, look.trail || "plain", pts);
+    if (pts.length) {
+      const head = pts[pts.length - 1];
+      shellAt(ctx, head.x, head.y, turret);
+    }
+  }
 }
