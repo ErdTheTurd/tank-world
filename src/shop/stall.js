@@ -1,6 +1,7 @@
 /** The title-screen stall. Text goes through textContent. */
 
 import { GROUPS, itemById, itemsIn } from "./catalog.js";
+import { PERKS, RUNS, TURRETS, formatPerk, perkDef, runDef, turretDef } from "./perks.js";
 import { paintStage, paintThumb } from "./preview.js";
 
 export function mountStall(wallet, hooks) {
@@ -13,9 +14,12 @@ export function mountStall(wallet, hooks) {
   const closeBtn = document.getElementById("shop-close");
   const title = document.getElementById("title");
   let selected = "soot";
+  let shelf = "ink";
+  let benchId = "perk:hp";
   let open = false;
   let raf = 0;
   const cards = [];
+  const benchCards = [];
   const reduceMq = window.matchMedia("(prefers-reduced-motion: reduce)");
   let reduce = reduceMq.matches;
   reduceMq.addEventListener?.("change", () => {
@@ -39,18 +43,16 @@ export function mountStall(wallet, hooks) {
     paint();
   }
 
-  function paint() {
+  function paintInk() {
     const item = itemById(selected);
-    purse.textContent = "Purse  " + wallet.coins();
     if (item) {
       blurb.textContent = item.name + ". " + item.blurb;
       if (reduce) paintStage(stage, item, wallet.look(), 0, true);
     }
     const owned = item && wallet.owns(item.id);
     const on = item && wallet.equipped(item.slot) === item.id;
-    if (!item) {
-      act.hidden = true;
-    } else if (on) {
+    if (!item) act.hidden = true;
+    else if (on) {
       act.hidden = false;
       act.disabled = false;
       act.textContent = "Put away";
@@ -76,12 +78,101 @@ export function mountStall(wallet, hooks) {
       card.classList.toggle("on", id === selected);
       card.classList.toggle("worn", worn);
       card.setAttribute("aria-pressed", id === selected ? "true" : "false");
-      const tag = card.querySelector(".tag");
-      tag.textContent = worn ? "Equipped" : have ? "Owned" : String(it.price);
+      card.querySelector(".tag").textContent = worn ? "Equipped" : have ? "Owned" : String(it.price);
     }
   }
 
+  function paintBenchCard(btn) {
+    const kind = btn.dataset.kind;
+    const id = btn.dataset.pid;
+    const nums = btn.querySelector(".nums");
+    const tag = btn.querySelector(".tag");
+    if (kind === "perk") {
+      const def = perkDef(id);
+      const tier = wallet.perkTier(id);
+      const line = formatPerk(def, tier);
+      nums.textContent = def.stat + "  " + line.now + (line.maxed ? "" : "  →  " + line.next);
+      tag.textContent = line.maxed ? "Tier III" : "Buy  " + line.price;
+    } else if (kind === "run") {
+      const def = runDef(id);
+      nums.textContent = def.blurb;
+      tag.textContent = wallet.armed(id) ? "Armed" : "Buy  " + def.price;
+    } else {
+      const def = turretDef(id);
+      nums.textContent = def.blurb;
+      tag.textContent = wallet.turret() === id ? "Equipped" : wallet.ownsTurret(id) ? "Owned" : "Buy  " + def.price;
+    }
+    btn.classList.toggle("on", btn.dataset.bid === benchId);
+    btn.setAttribute("aria-pressed", btn.dataset.bid === benchId ? "true" : "false");
+  }
+
+  function paintBench() {
+    const kind = benchId.split(":")[0];
+    const id = benchId.split(":")[1];
+    if (kind === "perk") {
+      const def = perkDef(id);
+      const line = formatPerk(def, wallet.perkTier(id));
+      blurb.textContent = def.name + ". " + def.stat + " " + line.now + (line.maxed ? "." : ", next " + line.next + ".");
+      act.hidden = false;
+      act.disabled = line.maxed || wallet.coins() < line.price;
+      act.textContent = line.maxed ? "Tier III" : wallet.coins() < line.price ? "Need " + line.price : "Buy  " + line.price;
+    } else if (kind === "run") {
+      const def = runDef(id);
+      blurb.textContent = def.name + ". " + def.blurb;
+      const armed = wallet.armed(id);
+      act.hidden = false;
+      act.disabled = armed || wallet.coins() < def.price;
+      act.textContent = armed ? "Armed" : wallet.coins() < def.price ? "Need " + def.price : "Buy  " + def.price;
+    } else {
+      const def = turretDef(id);
+      blurb.textContent = def.name + ". " + def.blurb;
+      const worn = wallet.turret() === id;
+      const have = wallet.ownsTurret(id);
+      act.hidden = false;
+      act.disabled = !worn && !have && wallet.coins() < def.price;
+      act.textContent = worn ? "Put away" : have ? "Equip" : wallet.coins() < def.price ? "Need " + def.price : "Buy  " + def.price;
+    }
+    for (let i = 0; i < benchCards.length; i++) paintBenchCard(benchCards[i]);
+  }
+
+  function paint() {
+    purse.textContent = "Purse  " + wallet.coins();
+    const inkOn = shelf === "ink";
+    list.hidden = !inkOn;
+    const bench = document.getElementById("shop-bench");
+    if (bench) bench.hidden = inkOn;
+    const tabInk = document.getElementById("shop-tab-ink");
+    const tabBench = document.getElementById("shop-tab-bench");
+    if (tabInk) {
+      tabInk.classList.toggle("on", inkOn);
+      tabInk.setAttribute("aria-pressed", inkOn ? "true" : "false");
+    }
+    if (tabBench) {
+      tabBench.classList.toggle("on", !inkOn);
+      tabBench.setAttribute("aria-pressed", inkOn ? "false" : "true");
+    }
+    if (inkOn) paintInk();
+    else paintBench();
+  }
+
+  function performBench() {
+    const kind = benchId.split(":")[0];
+    const id = benchId.split(":")[1];
+    if (kind === "perk") {
+      if (wallet.buyPerk(id) === "short") return;
+    } else if (kind === "run") {
+      if (wallet.armRun(id) === "short") return;
+    } else if (wallet.turret() === id) wallet.clearTurret();
+    else if (wallet.buyTurret(id) === "short") return;
+    paint();
+    if (hooks.onChange) hooks.onChange();
+  }
+
   function perform() {
+    if (shelf === "bench") {
+      performBench();
+      return;
+    }
     const item = itemById(selected);
     if (!item) return;
     if (wallet.equipped(item.slot) === item.id) wallet.clear(item.slot);
@@ -89,6 +180,54 @@ export function mountStall(wallet, hooks) {
     else if (wallet.buy(item.id) !== "bought") return;
     paint();
     if (hooks.onChange) hooks.onChange();
+  }
+
+  function buildBench() {
+    const bench = document.getElementById("shop-bench");
+    if (!bench) return;
+    bench.replaceChildren();
+    benchCards.length = 0;
+    const groups = [
+      ["Permanent", PERKS, "perk"],
+      ["Next run", RUNS, "run"],
+      ["Turrets", TURRETS, "gun"],
+    ];
+    for (let g = 0; g < groups.length; g++) {
+      const block = document.createElement("section");
+      const h = document.createElement("h3");
+      h.textContent = groups[g][0];
+      const row = document.createElement("div");
+      row.className = "bench-row";
+      const items = groups[g][1];
+      for (let i = 0; i < items.length; i++) {
+        const def = items[i];
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "perk";
+        btn.dataset.kind = groups[g][2];
+        btn.dataset.pid = def.id;
+        btn.dataset.bid = groups[g][2] + ":" + def.id;
+        const name = document.createElement("span");
+        name.className = "perk-name";
+        name.textContent = def.name;
+        const nums = document.createElement("span");
+        nums.className = "nums";
+        const tag = document.createElement("span");
+        tag.className = "tag";
+        btn.append(name, nums, tag);
+        btn.addEventListener("click", () => {
+          if (benchId === btn.dataset.bid) performBench();
+          else {
+            benchId = btn.dataset.bid;
+            paint();
+          }
+        });
+        row.appendChild(btn);
+        benchCards.push(btn);
+      }
+      block.append(h, row);
+      bench.appendChild(block);
+    }
   }
 
   function build() {
@@ -132,11 +271,16 @@ export function mountStall(wallet, hooks) {
   }
 
   function move(key) {
-    const i = cards.findIndex((c) => c.dataset.id === selected);
+    const pool = shelf === "bench" ? benchCards : cards;
+    const current = shelf === "bench" ? benchId : selected;
+    const i = pool.findIndex((c) => (shelf === "bench" ? c.dataset.bid : c.dataset.id) === current);
     const step = key === "ArrowRight" || key === "ArrowDown" ? 1 : -1;
-    const n = cards.length;
-    const next = cards[(i + step + n) % n];
-    select(next.dataset.id);
+    const n = pool.length;
+    if (!n) return;
+    const next = pool[(i + step + n) % n];
+    if (shelf === "bench") benchId = next.dataset.bid;
+    else selected = next.dataset.id;
+    paint();
     next.focus();
   }
 
@@ -152,6 +296,10 @@ export function mountStall(wallet, hooks) {
     }
   });
   act.addEventListener("click", perform);
+  const tabInk = document.getElementById("shop-tab-ink");
+  const tabBench = document.getElementById("shop-tab-bench");
+  if (tabInk) tabInk.addEventListener("click", () => { shelf = "ink"; paint(); });
+  if (tabBench) tabBench.addEventListener("click", () => { shelf = "bench"; paint(); });
   closeBtn.addEventListener("click", () => api.close());
   root.addEventListener("click", (e) => {
     if (e.target === root) api.close();
@@ -166,6 +314,7 @@ export function mountStall(wallet, hooks) {
       else {
         for (let i = 0; i < cards.length; i++) paintThumb(cards[i].querySelector("canvas"), itemById(cards[i].dataset.id));
       }
+      if (!benchCards.length) buildBench();
       paint();
     },
     open() {

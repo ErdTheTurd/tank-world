@@ -1,7 +1,7 @@
 /**
  * Coins for one life. Same numbers solo and online.
- * A careful climb to level 10 is a bit over a hundred.
- * Three ordinary lives (about level 6, a minute) buy the cheapest ink.
+ * A decent climb to level 10 pays enough for the cheapest ink.
+ * The bench's top tiers are many runs beyond that.
  */
 
 function whole(n) {
@@ -16,11 +16,11 @@ export function coinParts(run) {
   const kills = whole(src.kills);
   const level = Math.max(1, whole(src.level) || 1);
   const time = whole(src.time);
-  const base = 10;
-  const scratch = Math.min(70, Math.floor(score / 25));
-  const fromKills = Math.min(24, kills * 8);
-  const climbed = Math.min(36, (level - 1) * 4);
-  const endured = Math.min(18, Math.floor(time / 15));
+  const base = 24;
+  const scratch = Math.min(140, Math.floor(score / 12));
+  const fromKills = Math.min(48, kills * 14);
+  const climbed = Math.min(90, (level - 1) * 9);
+  const endured = Math.min(48, Math.floor(time / 6));
   return {
     base,
     scratch,
@@ -41,6 +41,7 @@ export function coinLine(parts) {
   if (parts.kills) bits.push(parts.kills + " from kills");
   if (parts.climbed) bits.push(parts.climbed + " from the level");
   if (parts.endured) bits.push(parts.endured + " from the time");
+  if (parts.purse) bits.push(parts.purse + " from the purse perk");
   bits.push(parts.base + " for rolling out");
   return bits.join(", ") + ".";
 }

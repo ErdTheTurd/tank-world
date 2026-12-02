@@ -9,6 +9,7 @@ import { EV_HURT, EV_LEVEL, EV_POP, EV_SHATTER, EV_SHOT, EV_XP } from "../sim/co
 import { clamp } from "../sim/math.js";
 import { localTank } from "../sim/world.js";
 import { unpackLook } from "../shop/catalog.js";
+import { unpackPerk } from "../shop/perks.js";
 import {
   BONE,
   FIELD_MARKS,
@@ -29,6 +30,7 @@ import {
   drawTreadNotches,
   drawTreads,
   drawTurret,
+  drawTurretMark,
   getDoodles,
   getHull,
   getPaper,
@@ -376,8 +378,12 @@ function drawOneTank(ctx, view, tank, time) {
   const barrels = cls.barrels;
   for (let i = 0; i < barrels.length; i++) {
     drawBarrel(ctx, barrels[i], tank.recoil);
-    if (look.decal === "chevron" || look.decal === "tally") drawDecal(ctx, look.decal, barrels[i], tank.recoil);
+    if (look.decal === "chevron" || look.decal === "tally" || look.decal === "ring" || look.decal === "cross" || look.decal === "rivets") {
+      drawDecal(ctx, look.decal, barrels[i], tank.recoil);
+    }
   }
+  const perk = view.perkOf ? unpackPerk(view.perkOf(tank) | 0) : null;
+  if (perk && perk.turret && barrels[0]) drawTurretMark(ctx, perk.turret, barrels[0]);
   ctx.restore();
 
   if (tank.invuln > 0) {
@@ -408,6 +414,16 @@ function drawOneTank(ctx, view, tank, time) {
       const a = time * 0.4 + (k * Math.PI) / 2;
       ctx.arc(0, 0, tank.r + 9, a, a + 0.45);
     }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  if (tank.shieldHits > 0) {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.globalAlpha = 0.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, tank.r + 18, 0.2, Math.PI * 1.7);
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
@@ -443,7 +459,9 @@ function drawOneTank(ctx, view, tank, time) {
   if (look.plate === "banner") drawPlateBack(ctx, tank.x, by - 2, labelW);
   ctx.fillStyle = INK;
   ctx.fillText(label, tank.x, by - 2);
-  if (look.plate === "underline" || look.plate === "brackets") drawPlateMark(ctx, look.plate, tank.x, by - 2, labelW);
+  if (look.plate === "underline" || look.plate === "brackets" || look.plate === "nameticks" || look.plate === "namebox" || look.plate === "ribbon") {
+    drawPlateMark(ctx, look.plate, tank.x, by - 2, labelW);
+  }
 }
 
 function drawMinimap(ctx, view, world) {
@@ -614,11 +632,24 @@ function drawParticles(ctx, view) {
       ctx.moveTo(-1, 0);
       ctx.lineTo(p.r * 0.55, 0);
       ctx.stroke();
-    } else if (p.kind === 6) {
+      } else if (p.kind === 6) {
       ctx.fillStyle = "rgba(36, 28, 21, 0.82)";
       ctx.beginPath();
       ctx.ellipse(0, 0, p.r, p.r * 0.7, 0.2, 0, Math.PI * 2);
       ctx.fill();
+    } else if (p.kind === 7) {
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-p.r, 0);
+      ctx.quadraticCurveTo(0, -p.r, p.r * 0.8, -p.r * 0.2);
+      ctx.stroke();
+    } else if (p.kind === 8) {
+      ctx.fillStyle = BONE;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(-p.r * 0.45, -p.r * 0.45, p.r, p.r);
+      ctx.fillRect(-p.r * 0.45, -p.r * 0.45, p.r, p.r);
     } else if (p.kind === 2) {
       const pal = [BONE, "#e4c78a", "#c4623c", "#8d8472", "#3e4a58"];
       ctx.fillStyle = pal[p.tint] || BONE;
@@ -689,6 +720,8 @@ function noteDeaths(view, world) {
       if (style === "scraps") burst(view, 4, t.x, t.y, view.reduce ? 4 : 10, 90, 0.7, 6, 0);
       else if (style === "ticks") burst(view, 5, t.x, t.y, view.reduce ? 4 : 12, 70, 0.55, 8, 0);
       else if (style === "burst") burst(view, 6, t.x, t.y, view.reduce ? 3 : 8, 40, 0.65, 10, 0);
+      else if (style === "feathers") burst(view, 7, t.x, t.y, view.reduce ? 4 : 9, 80, 0.7, 8, 0);
+      else if (style === "squares") burst(view, 8, t.x, t.y, view.reduce ? 4 : 9, 85, 0.65, 6, 0);
       else burst(view, 2, t.x, t.y, view.reduce ? 4 : 9, 110, 0.6, 5, 1);
       if (t.isPlayer) view.shake = view.reduce ? 0 : 9;
     }
@@ -754,7 +787,7 @@ export function drawWorld(ctx, view, world, dt) {
     const base = i * TRAIL;
     const owner = s.owner >= 0 ? world.tanks[s.owner] : null;
     const trail = owner ? lookFor(view, owner).trail : "";
-    if (trail === "dotted" || trail === "blot") {
+    if (trail === "dotted" || trail === "blot" || trail === "seed") {
       for (let k = 0; k < TRAIL; k++) {
         const x = view.trailX[base + k];
         const y = view.trailY[base + k];
@@ -765,6 +798,12 @@ export function drawWorld(ctx, view, world, dt) {
           ctx.ellipse(x, y, Math.max(2.2, s.r * 0.85), Math.max(1.4, s.r * 0.42), k, 0, Math.PI * 2);
           ctx.fill();
           ctx.globalAlpha = 1;
+        } else if (trail === "seed") {
+          ctx.globalAlpha = 0.8;
+          ctx.fillStyle = INK;
+          ctx.ellipse(x, y, 3.2, 1.6, k, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
         } else {
           ctx.globalAlpha = 0.62;
           ctx.fillStyle = INK;
@@ -773,6 +812,26 @@ export function drawWorld(ctx, view, world, dt) {
           ctx.globalAlpha = 1;
         }
       }
+    } else if (trail === "tick" || trail === "twin") {
+      ctx.strokeStyle = INK;
+      ctx.globalAlpha = 0.75;
+      ctx.lineWidth = trail === "twin" ? 1.4 : 1.6;
+      if (trail === "twin") {
+        ctx.beginPath();
+        ctx.moveTo(view.trailX[base + TRAIL - 1], view.trailY[base + TRAIL - 1] - 3);
+        for (let k = TRAIL - 2; k >= 0; k--) ctx.lineTo(view.trailX[base + k], view.trailY[base + k] - 3);
+        ctx.moveTo(view.trailX[base + TRAIL - 1], view.trailY[base + TRAIL - 1] + 3);
+        for (let k = TRAIL - 2; k >= 0; k--) ctx.lineTo(view.trailX[base + k], view.trailY[base + k] + 3);
+        ctx.stroke();
+      } else {
+        for (let k = 0; k < TRAIL; k++) {
+          ctx.beginPath();
+          ctx.moveTo(view.trailX[base + k], view.trailY[base + k] - 4);
+          ctx.lineTo(view.trailX[base + k], view.trailY[base + k] + 4);
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
     } else {
       ctx.beginPath();
       ctx.moveTo(view.trailX[base + TRAIL - 1], view.trailY[base + TRAIL - 1]);
@@ -895,7 +954,11 @@ export function drawTitlePlate(ctx, view, rect, time) {
   const showBarrel = CLASSES.scuff.barrels[0];
   const showKick = view.reduce ? 0 : Math.max(0, Math.sin(time * 2.2));
   drawBarrel(ctx, showBarrel, showKick);
-  if (mine.decal === "chevron" || mine.decal === "tally") drawDecal(ctx, mine.decal, showBarrel, showKick);
+  if (mine.decal && mine.decal !== "notches") drawDecal(ctx, mine.decal, showBarrel, showKick);
+  if (view.myPerk) {
+    const gun = unpackPerk(view.myPerk).turret;
+    if (gun) drawTurretMark(ctx, gun, showBarrel);
+  }
   ctx.restore();
 
   ctx.fillStyle = INK_SOFT;

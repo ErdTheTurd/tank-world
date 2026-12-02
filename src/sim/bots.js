@@ -89,7 +89,7 @@ function hostile(world, a, b) {
 function spared(world, hunter, prey) {
   if (hunter.roused === prey.index) return false;
   if (world.time < 30 && prey.level < 5) return true;
-  if (world.time < 120 && !prey.isBot && prey.level < 8) return true;
+  if (world.time < 60 && !prey.isBot && prey.level < 8) return true;
   return false;
 }
 
@@ -113,17 +113,20 @@ function rethink(world, tank) {
     if (d2 > 900 * 900) continue;
     if (o.invuln > 0 && !o.isBot) continue;
     if (spared(world, tank, o)) continue;
-    if (world.time < 120 && tank.roused === o.index && d2 > 480 * 480) continue;
-    // Don't cross the map to delete a new driver. Fight them only if they
-    // are already nearby, and only press a much weaker one up close.
+    if (world.time < 60 && tank.roused === o.index && d2 > 480 * 480) continue;
+    // The first minute is for farming. After that, press a driver you can see.
     if (!o.isBot) {
+      const late = world.time >= 60;
       const bullyNow = tank.persona === "bully" && ((tank.seed + (world.time | 0)) % 23 === 0);
-      if (d2 > 420 * 420 && !bullyNow) continue;
-      if (tank.level > o.level + 1 && d2 > 190 * 190 && !bullyNow) continue;
+      const reach = late ? 780 * 780 : 420 * 420;
+      if (d2 > reach && !bullyNow) continue;
+      if (!late && tank.level > o.level + 1 && d2 > 190 * 190 && !bullyNow) continue;
     }
     const d = Math.sqrt(d2);
-    const canHunt =
-      tank.persona === "bully"
+    const late = world.time >= 60;
+    const canHunt = late && !o.isBot
+      ? d < 780
+      : tank.persona === "bully"
         ? o.level <= tank.level + 2 || o.hp < o.maxHp * 0.6
         : tank.persona === "poacher"
           ? o.level <= tank.level + 5
@@ -150,7 +153,7 @@ function rethink(world, tank) {
     tank.persona === "poacher" ||
     tank.persona === "bully" ||
     tank.persona === "bruiser";
-  const farming = world.time < 120 && tank.roused !== (prey && prey.index);
+  const farming = world.time < 60 && tank.roused !== (prey && prey.index);
   if (prey && farming && prey.hp > prey.maxHp * 0.35) prey = null;
   if (prey && (hungry || prey.hp < prey.maxHp * 0.4 || tank.roused === prey.index)) {
     tank.mode = "hunt";
@@ -197,7 +200,7 @@ function pickShape(world, tank) {
       const ox = o.x - s.x;
       const oy = o.y - s.y;
       if (ox * ox + oy * oy < 160 * 160 && o.level > tank.level + 1) score += 420;
-      if (world.time < 120 && !o.isBot && o.level < 8 && ox * ox + oy * oy < 280 * 280) score += 760;
+      if (world.time < 60 && !o.isBot && o.level < 8 && ox * ox + oy * oy < 280 * 280) score += 760;
     }
     if (score < bestScore) {
       bestScore = score;
@@ -212,7 +215,7 @@ export function controlBot(world, tank, dt) {
 
   tank.think -= dt;
   if (tank.think <= 0) {
-    tank.think = 0.2 + (tank.seed % 5) * 0.03;
+    tank.think = (world.time >= 60 ? 0.12 : 0.2) + (tank.seed % 5) * 0.03;
     rethink(world, tank);
   }
 
@@ -231,7 +234,7 @@ export function controlBot(world, tank, dt) {
   tank.noiseT -= dt;
   if (tank.noiseT <= 0) {
     tank.noiseT = 0.16 + world.rand() * 0.12;
-    tank.noise = (world.rand() - 0.5) * tank.aimJitter;
+    tank.noise = (world.rand() - 0.5) * tank.aimJitter * (world.time >= 60 ? 0.45 : 1);
   }
   if (tank.mode === "wander") {
     tank.wanderT -= dt;
@@ -311,7 +314,7 @@ export function controlBot(world, tank, dt) {
     }
   }
 
-  if (world.time < 120) {
+  if (world.time < 60) {
     for (let i = 0; i < world.tankN; i++) {
       const o = tanks[i];
       if (!o.alive || o.isBot || !spared(world, tank, o)) continue;

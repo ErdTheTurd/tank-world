@@ -1,4 +1,4 @@
-import { armOnline, blankCmd, claimSlot, createWorld, debugAward, debugKill, localTank, releaseSlot, step } from "./sim/world.js";
+import { armOnline, blankCmd, claimSlot, createWorld, debugAward, debugKill, localTank, notePerk, releaseSlot, step } from "./sim/world.js";
 import { createInput } from "./input.js";
 import { createUi } from "./ui.js";
 import { createView, drawTitlePlate, drawWorld, eatEvents, screenToWorld } from "./render/view.js";
@@ -32,7 +32,10 @@ let newerPose = null;
 const STEP = 1 / 60;
 const params = new URLSearchParams(location.search);
 const wallet = createWallet(createLocalStore());
+const grant = Number(params.get("coins"));
+if (params.has("coins") && Number.isFinite(grant) && grant > 0) wallet.addCoins(Math.floor(grant));
 const remoteLook = new Map();
+const remotePerk = new Map();
 const netReady = import("./net/session.js");
 let joinGen = 0;
 
@@ -40,6 +43,8 @@ function solo(mode, name) {
   leaveOnline();
   view.wasAlive = null;
   world = createWorld({ mode, name, seed: (Math.random() * 0x7fffffff) | 0 });
+  notePerk(world, "", wallet.perkCode());
+  wallet.consumeRun();
   view.camX = world.tanks[0].x;
   view.camY = world.tanks[0].y;
   hosting = false;
@@ -60,6 +65,7 @@ function leaveOnline() {
   olderPose = null;
   newerPose = null;
   remoteLook.clear();
+  remotePerk.clear();
 }
 
 function ensureMatch() {
@@ -99,6 +105,15 @@ function ensureMatch() {
     phase = "play";
     ui.setPhase("play");
   }
+  if (world) {
+    if (session.isHost()) {
+      for (const p of session.present.values()) {
+        if (p.sid !== session.sid) notePerk(world, p.sid, p.k | 0);
+      }
+    }
+    notePerk(world, session.sid, wallet.perkCode());
+    wallet.consumeRun();
+  }
   acc = 0;
 }
 
@@ -132,10 +147,17 @@ async function playOnline(mode, name) {
       if (!session) return;
       if (ev.present) {
         remoteLook.clear();
-        for (const [id, meta] of ev.present) remoteLook.set(id, meta && meta.c ? meta.c | 0 : 0);
+        remotePerk.clear();
+        for (const [id, meta] of ev.present) {
+          remoteLook.set(id, meta && meta.c ? meta.c | 0 : 0);
+          remotePerk.set(id, meta && meta.k ? meta.k | 0 : 0);
+        }
       }
       if (ev.left) {
-        for (let i = 0; i < ev.left.length; i++) remoteLook.delete(ev.left[i]);
+        for (let i = 0; i < ev.left.length; i++) {
+          remoteLook.delete(ev.left[i]);
+          remotePerk.delete(ev.left[i]);
+        }
       }
       if (hosting && world) {
         for (let i = 0; i < ev.left.length; i++) releaseSlot(world, ev.left[i]);
@@ -146,6 +168,7 @@ async function playOnline(mode, name) {
           claimSlot(world, id, meta ? meta.name : "Wanderer");
         }
         if (ev.joined.length) session.noteJoin();
+        for (const [id, meta] of ev.present) notePerk(world, id, meta && meta.k ? meta.k | 0 : 0);
       } else if (ev.left.length && world) {
         for (let i = 0; i < ev.left.length; i++) {
           const gone = ev.left[i];
@@ -209,6 +232,7 @@ async function playOnline(mode, name) {
     },
   });
   session.setCosmetic(wallet.code());
+  session.setPerk(wallet.perkCode());
   try {
     await session.quickPlay(mode, name, fixed || undefined);
   } catch (err) {
@@ -234,6 +258,12 @@ view.lookOf = (tank) => {
   if (tank.isPlayer) return wallet.code();
   if (tank.sessionId && remoteLook.has(tank.sessionId)) return remoteLook.get(tank.sessionId) | 0;
   return 0;
+};
+view.perkOf = (tank) => {
+  if (!tank) return 0;
+  if (tank.isPlayer) return wallet.perkCode();
+  if (tank.sessionId && remotePerk.has(tank.sessionId)) return remotePerk.get(tank.sessionId) | 0;
+  return tank.perkCode | 0;
 };
 
 const ui = createUi({
@@ -430,6 +460,7 @@ function frame(now) {
   }
 
   view.mine = wallet.code();
+  view.myPerk = wallet.perkCode();
   view.mx = input.state.mx;
   view.my = input.state.my;
   view.showCross = phase === "play" && !touch && input.state.overCanvas;

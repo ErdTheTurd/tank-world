@@ -8,6 +8,7 @@
  */
 
 import { SLOTS, itemById, packLook } from "./catalog.js";
+import { freshPerkState, packPerk, perkDef, runDef, turretDef } from "./perks.js";
 
 export const WALLET_KEY = "tankworld-wallet-v1";
 const LEGACY_KEY = "tankworld-wallet";
@@ -15,11 +16,16 @@ const VERSION = 1;
 const COIN_CAP = 1000000;
 
 function fresh() {
+  const perk = freshPerkState();
   return {
     v: VERSION,
     coins: 0,
     owned: [],
     equipped: { hull: "", decal: "", trail: "", scatter: "", plate: "" },
+    perks: perk.perks,
+    armed: perk.armed,
+    turrets: [],
+    turret: "",
   };
 }
 
@@ -62,6 +68,21 @@ export function migrateWallet(text) {
     const item = itemById(id);
     if (item && item.slot === slot && seen[id]) next.equipped[slot] = id;
   }
+  const blank = freshPerkState();
+  const perkSrc = data.perks && typeof data.perks === "object" ? data.perks : {};
+  for (const id of Object.keys(blank.perks)) {
+    const tier = safeInt(perkSrc[id]);
+    next.perks[id] = tier > 3 ? 3 : tier;
+  }
+  const armSrc = data.armed && typeof data.armed === "object" ? data.armed : {};
+  for (const id of Object.keys(blank.armed)) next.armed[id] = armSrc[id] ? 1 : 0;
+  if (Array.isArray(data.turrets)) {
+    for (let i = 0; i < data.turrets.length; i++) {
+      const id = data.turrets[i];
+      if (turretDef(id) && next.turrets.indexOf(id) < 0) next.turrets.push(id);
+    }
+  }
+  if (typeof data.turret === "string" && next.turrets.indexOf(data.turret) >= 0) next.turret = data.turret;
   return next;
 }
 
@@ -160,6 +181,81 @@ export function createWallet(storage) {
     clear(slot) {
       if (!state.equipped[slot]) return false;
       state.equipped[slot] = "";
+      persist();
+      return true;
+    },
+    perkTier(id) {
+      return state.perks[id] || 0;
+    },
+    coinBonus() {
+      return (state.perks.coins || 0) * 0.08;
+    },
+    armed(id) {
+      return !!state.armed[id];
+    },
+    turret() {
+      return state.turret || "";
+    },
+    ownsTurret(id) {
+      return state.turrets.indexOf(id) >= 0;
+    },
+    perkCode() {
+      return packPerk(state);
+    },
+    buyPerk(id) {
+      const def = perkDef(id);
+      if (!def) return "missing";
+      const have = state.perks[id] || 0;
+      if (have >= 3) return "max";
+      const price = def.prices[have];
+      if (state.coins < price) return "short";
+      state.coins -= price;
+      state.perks[id] = have + 1;
+      persist();
+      return "bought";
+    },
+    armRun(id) {
+      const def = runDef(id);
+      if (!def) return "missing";
+      if (state.armed[id]) return "armed";
+      if (state.coins < def.price) return "short";
+      state.coins -= def.price;
+      state.armed[id] = 1;
+      persist();
+      return "bought";
+    },
+    consumeRun() {
+      let dirty = false;
+      for (const id of Object.keys(state.armed)) {
+        if (state.armed[id]) dirty = true;
+        state.armed[id] = 0;
+      }
+      if (dirty) persist();
+    },
+    buyTurret(id) {
+      const def = turretDef(id);
+      if (!def) return "missing";
+      if (state.turrets.indexOf(id) >= 0) {
+        state.turret = id;
+        persist();
+        return "owned";
+      }
+      if (state.coins < def.price) return "short";
+      state.coins -= def.price;
+      state.turrets.push(id);
+      state.turret = id;
+      persist();
+      return "bought";
+    },
+    equipTurret(id) {
+      if (state.turrets.indexOf(id) < 0) return false;
+      state.turret = id;
+      persist();
+      return true;
+    },
+    clearTurret() {
+      if (!state.turret) return false;
+      state.turret = "";
       persist();
       return true;
     },

@@ -33,6 +33,18 @@ export const ITEMS = [
   { id: "underline", slot: "plate", name: "Underline", price: 150, blurb: "A line under the name, slightly drunk." },
   { id: "brackets", slot: "plate", name: "Brackets", price: 320, blurb: "Corner marks, like a plate nailed to a crate." },
   { id: "banner", slot: "plate", name: "Torn banner", price: 460, blurb: "A scrap of paper sitting behind the name." },
+  { id: "margin", slot: "hull", name: "Ink margin", price: 200, blurb: "A heavy rule inside the edge of the hull." },
+  { id: "ring", slot: "decal", name: "Muzzle ring", price: 180, blurb: "A ring pressed near the mouth of the barrel." },
+  { id: "cross", slot: "decal", name: "Cross", price: 220, blurb: "Two strokes crossing on the barrel." },
+  { id: "rivets", slot: "decal", name: "Three rivets", price: 260, blurb: "Three dots, as if someone meant to bolt a plate on." },
+  { id: "tick", slot: "trail", name: "Tick trail", price: 200, blurb: "The shot drags a row of short ticks." },
+  { id: "twin", slot: "trail", name: "Twin line", price: 280, blurb: "Two lines, a hair apart." },
+  { id: "seed", slot: "trail", name: "Seeds", price: 340, blurb: "Little seeds left along the path." },
+  { id: "feathers", slot: "scatter", name: "Feathers", price: 260, blurb: "You come apart as pen feathers." },
+  { id: "squares", slot: "scatter", name: "Cut squares", price: 320, blurb: "Small squares of paper, cut with a knife." },
+  { id: "nameticks", slot: "plate", name: "Name ticks", price: 180, blurb: "Three ticks sitting over the name." },
+  { id: "namebox", slot: "plate", name: "Name box", price: 300, blurb: "A ruled box around the name." },
+  { id: "ribbon", slot: "plate", name: "Ribbon flick", price: 380, blurb: "A second line that flicks up at the end." },
 ];
 
 const byId = Object.create(null);

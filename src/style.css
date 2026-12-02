@@ -714,7 +714,42 @@ body.stall { touch-action: auto; }
   margin: 0 0 6px;
   font-variation-settings: "opsz" 36, "SOFT" 30, "WONK" 1, "wght" 620;
 }
-.stall-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.stall-tabs { display: flex; gap: 8px; margin: 4px 0 10px; }
+.stall-tabs button {
+  font-family: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  background: transparent;
+  border: var(--line);
+  border-radius: 3px 10px 3px 8px;
+  padding: 6px 12px;
+  min-height: 44px;
+}
+.stall-tabs button.on { background: var(--ink); color: var(--sheet); }
+.bench-row { display: grid; gap: 8px; }
+.perk {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: var(--paper);
+  border: var(--line);
+  border-radius: 3px 12px 4px 10px;
+  padding: 8px 10px;
+  min-height: 44px;
+}
+.perk.on { background: var(--sheet); box-shadow: var(--shadow); }
+.perk-name { display: block; font-family: var(--display); font-size: 20px; line-height: 1; }
+.perk .nums { display: block; margin-top: 4px; color: var(--ink-soft); font-size: 14px; }
+.perk .tag {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
 .ware {
   width: 148px;
   min-height: 44px;

@@ -28,6 +28,7 @@ import {
 import { createGrid, gridClear, gridInsert, gridVisit } from "./grid.js";
 import { clamp, makeRand, turnToward } from "./math.js";
 import { controlBot, preferredClass } from "./bots.js";
+import { unpackPerk } from "../shop/perks.js";
 
 const MAX_TANKS = BOT_COUNT + 1;
 const MAX_SHAPES = 260;
@@ -447,19 +448,60 @@ function preferredStatIndex(tank) {
 function recompute(tank) {
   const m = CLASSES[tank.classId].mods;
   const s = tank.stat;
+  const p = tank.perk || {};
   const prev = tank.maxHp;
-  tank.maxHp = BASE.hp * m.hp * (1 + s[0] * 0.2);
-  tank.regen = BASE.regen * m.regen * (1 + s[1] * 0.32);
+  const gun = p.turret === "quill" ? 1.12 : 1;
+  const stamp = p.turret === "stamp" ? 1.12 : 1;
+  tank.maxHp = BASE.hp * m.hp * (1 + s[0] * 0.2) * (1 + (p.hp || 0));
+  tank.regen = BASE.regen * m.regen * (1 + s[1] * 0.32) * (1 + (p.regen || 0));
   tank.ram = BASE.ram * m.ram * (1 + s[2] * 0.26);
-  tank.shellSpeed = BASE.shellSpeed * m.speed * (1 + s[3] * 0.1);
-  tank.shellDmg = BASE.shellDmg * m.dmg * (1 + s[4] * 0.19);
+  tank.shellSpeed = BASE.shellSpeed * m.speed * (1 + s[3] * 0.1) * gun;
+  tank.shellDmg = BASE.shellDmg * m.dmg * (1 + s[4] * 0.19) * stamp * (1 + (p.dmg || 0));
   tank.pierce = BASE.pierce * m.pierce * (1 + s[5] * 0.24);
-  tank.reload = (BASE.reload * m.reload) / (1 + s[6] * 0.14);
-  tank.move = BASE.move * m.move * (1 + s[7] * 0.07);
+  tank.reload = (BASE.reload * m.reload) / (1 + s[6] * 0.14) / (1 + (p.reload || 0));
+  tank.move = BASE.move * m.move * (1 + s[7] * 0.07) * (1 + (p.move || 0));
   tank.r = m.radius;
   tank.turn = BASE.turn * m.turn;
   if (tank.hp > tank.maxHp) tank.hp = tank.maxHp;
   return tank.maxHp - prev;
+}
+
+function raiseStart(tank) {
+  const start = tank.perk ? tank.perk.startLevel : 0;
+  if (!start || start <= tank.level) return;
+  const gain = start - tank.level;
+  tank.level = start;
+  tank.points += gain;
+  tank.xp = 0;
+  tank.xpNext = xpToNext(start);
+  recompute(tank);
+  tank.hp = tank.maxHp;
+}
+
+function armFresh(tank) {
+  const p = tank.perk;
+  if (!p || tank.perkSpent) return;
+  tank.perkSpent = 1;
+  if (p.bubble) tank.shieldHits = 1;
+  if (p.study) tank.studyLeft = 60;
+  if (p.spare) tank.spareLives = 1;
+  if (p.magnet) tank.magnet = 1;
+}
+
+export function notePerk(world, sessionId, code) {
+  const unpacked = unpackPerk(code);
+  for (let i = 0; i < world.tankN; i++) {
+    const t = world.tanks[i];
+    if (t.isBot) continue;
+    const mine = sessionId ? t.sessionId === sessionId : t.isPlayer && !t.sessionId;
+    if (!mine) continue;
+    t.perkCode = code | 0;
+    t.perk = unpacked;
+    armFresh(t);
+    raiseStart(t);
+    recompute(t);
+    if (t.alive && t.hp > t.maxHp) t.hp = t.maxHp;
+  }
 }
 
 function spendStat(tank, i) {
@@ -509,6 +551,13 @@ function tryChoose(world, tank, id) {
   considerChoice(tank);
 }
 
+function scaledXp(tank, amount) {
+  let n = amount;
+  if (tank.perk && tank.perk.xp) n *= 1 + tank.perk.xp;
+  if (tank.studyLeft > 0) n *= 2;
+  return n;
+}
+
 function grantXp(world, tank, amount) {
   if (!tank.alive || amount <= 0) return;
   if (tank.level >= MAX_LEVEL) return;
@@ -537,7 +586,7 @@ function credit(world, killer, xp, x, y, killedTank) {
   if (world.mode === "teams") world.teamScore[t.team] += xp;
   if (killedTank) t.kills += 1;
   pushEvent(world, EV_XP, x, y, t.index, xp);
-  const gain = t.isBot ? Math.max(1, Math.round(xp * 0.36)) : xp;
+  const gain = t.isBot ? Math.max(1, Math.round(xp * 0.36)) : Math.max(1, Math.round(scaledXp(t, xp)));
   grantXp(world, t, gain);
 }
 
@@ -671,6 +720,16 @@ function killShape(world, shape, killer) {
   shape.respawn = 2.4 + world.rand() * 3.2;
   pushEvent(world, EV_SHATTER, shape.x, shape.y, shape.type, shape.seed);
   credit(world, killer, SHAPE_DEFS[shape.type].xp, shape.x, shape.y, false);
+  const xp = SHAPE_DEFS[shape.type].xp;
+  for (let i = 0; i < world.tankN; i++) {
+    const t = world.tanks[i];
+    if (!t.alive || !t.magnet || t.isBot) continue;
+    const dx = t.x - shape.x;
+    const dy = t.y - shape.y;
+    if (dx * dx + dy * dy > 220 * 220) continue;
+    const share = t.index === killer ? xp * 0.25 : xp * 0.4;
+    grantXp(world, t, Math.max(1, Math.round(scaledXp(t, share))));
+  }
 }
 
 function releaseDrones(world, tank) {
@@ -721,6 +780,21 @@ function rebuildDrones(world, tank) {
 
 function killTank(world, tank, killer, shapeType) {
   if (!tank.alive) return;
+  if (tank.spareLives > 0) {
+    tank.spareLives = 0;
+    tank.hp = Math.max(1, tank.maxHp * 0.55);
+    tank.score = Math.floor(tank.score * 0.5);
+    tank.invuln = 2.4;
+    tank.wantFire = false;
+    tank.vx = 0;
+    tank.vy = 0;
+    if (findQuietSpot(world, 280, tank.team)) {
+      tank.x = world.spotX;
+      tank.y = world.spotY;
+    }
+    pushEvent(world, EV_HURT, tank.x, tank.y, tank.index, 0);
+    return;
+  }
   tank.alive = false;
   tank.hp = 0;
   tank.choosing = 0;
@@ -758,6 +832,12 @@ function killTank(world, tank, killer, shapeType) {
 
 function hurtTank(world, tank, amount, killer, shapeType) {
   if (!tank.alive || tank.invuln > 0 || amount <= 0) return;
+  if (tank.shieldHits > 0) {
+    tank.shieldHits = 0;
+    tank.invuln = Math.max(tank.invuln, 0.45);
+    pushEvent(world, EV_HURT, tank.x, tank.y, tank.index, 0);
+    return;
+  }
   if (killer >= 0 && tank.isBot) {
     const src = world.tanks[killer];
     if (src && !src.isBot) {
@@ -1167,6 +1247,7 @@ function integrateTank(world, tank, dt) {
   tryFire(world, tank, dt);
   if (tank.invuln > 0) tank.invuln -= dt;
   if (tank.hp < tank.maxHp) tank.hp = Math.min(tank.maxHp, tank.hp + tank.regen * dt);
+  if (tank.studyLeft > 0) tank.studyLeft = Math.max(0, tank.studyLeft - dt);
   tank.recoil *= Math.exp(-dt * 14);
   if (!Number.isFinite(tank.x) || !Number.isFinite(tank.y)) {
     tank.x = ARENA / 2;
@@ -1371,6 +1452,7 @@ function respawnPlayer(world) {
   world.killerName = "";
   world.deathReady = false;
   considerChoice(tank);
+  raiseStart(tank);
 }
 
 function applyPlayer(world, tank, cmd) {
@@ -1564,6 +1646,7 @@ function respawnHuman(world, tank) {
     world.deathReady = false;
   }
   considerChoice(tank);
+  raiseStart(tank);
 }
 
 export function step(world, dt, cmd) {

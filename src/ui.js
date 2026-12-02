@@ -150,8 +150,20 @@ export function createUi(handlers, wallet) {
   const purse = $("purse");
 
   nick.value = readStore("tankworld-name") || "";
-  let bestScore = Number(readStore("tankworld-best") || 0) || 0;
-  best.textContent = bestScore ? "Best scratch  " + bestScore : "No scratch yet";
+  let bestScore = 0;
+  function paintBest() {
+    bestScore = Number(readStore("tankworld-best") || 0) || 0;
+    if (best) best.textContent = bestScore ? "Best scratch  " + bestScore : "No scratch yet";
+  }
+  function rememberScore(score) {
+    const n = score | 0;
+    if (n > bestScore) {
+      bestScore = n;
+      writeStore("tankworld-best", String(bestScore));
+    }
+    paintBest();
+  }
+  paintBest();
   let screen = "title";
 
   function paintPurse() {
@@ -197,6 +209,10 @@ export function createUi(handlers, wallet) {
   $("pause").addEventListener("click", () => handlers.pause());
   $("resume").addEventListener("click", () => handlers.resume());
   $("quit").addEventListener("click", () => {
+    if (liveWorld) {
+      const me = localTank(liveWorld);
+      if (me) rememberScore(me.score);
+    }
     flushPay();
     handlers.menu();
   });
@@ -205,6 +221,10 @@ export function createUi(handlers, wallet) {
     handlers.respawn();
   });
   $("menu").addEventListener("click", () => {
+    if (liveWorld) {
+      const me = localTank(liveWorld);
+      if (me) rememberScore(me.score);
+    }
     flushPay();
     handlers.menu();
   });
@@ -261,12 +281,18 @@ export function createUi(handlers, wallet) {
   function payParts() {
     const live = liveWorld ? lifeStats(liveWorld) : paySnap;
     const base = paySnap || live;
-    return coinParts({
+    const parts = coinParts({
       score: base.score,
       level: base.level,
       time: base.time,
       kills: Math.max(base.kills | 0, live ? live.kills : 0),
     });
+    const bonus = wallet && wallet.coinBonus ? wallet.coinBonus() : 0;
+    if (bonus > 0) {
+      parts.purse = Math.floor(parts.total * bonus);
+      parts.total += parts.purse;
+    }
+    return parts;
   }
 
   function flushPay() {
@@ -337,11 +363,8 @@ export function createUi(handlers, wallet) {
 
   function showDeath(world) {
     const run = lifeStats(world);
-    if (run.score > bestScore) {
-      bestScore = run.score;
-      writeStore("tankworld-best", String(bestScore));
-      best.textContent = "Best scratch  " + bestScore;
-    }
+    if (run.score > bestScore) rememberScore(run.score);
+    else paintBest();
     overBy.textContent =
       world.killerKind === "tank"
         ? "Last thing in the way: " + world.killerName + "."
@@ -370,7 +393,10 @@ export function createUi(handlers, wallet) {
       document.body.classList.toggle("playing", phase === "play");
       document.body.classList.toggle("paused", phase === "pause");
       title.hidden = phase !== "title" || stall.isOpen();
-      if (phase === "title") paintPurse();
+      if (phase === "title") {
+        paintBest();
+        paintPurse();
+      }
       hud.hidden = phase !== "play" && phase !== "pause";
       pause.hidden = phase !== "pause";
       lobby.hidden = phase !== "lobby";
