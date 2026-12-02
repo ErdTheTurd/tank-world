@@ -27,6 +27,12 @@ Open `http://127.0.0.1:8765/`.
 
 A nickname stays in `localStorage` on this browser. Online play sends that nickname (letters, numbers, and spaces only) plus a random per-tab id. Nothing is written to a database.
 
+## The stall
+
+Coins are paid when a life ends, from the scratch, the kills, the level, and the time on the paper. Solo and online use the same count. **The stall** on the title screen sells ink only: a hull color or paper finish, a mark on the barrel or the treads, a shell trail, the way a hull scatters, and a flourish on the name. None of it changes the machine.
+
+The purse is `tankworld-wallet-v1` in `localStorage` on this browser: coins, owned ids, and what is equipped. There is no account and no payment. Other players see the equipped set as one small number on room presence. The position snapshots stay the same size, except a full resync also carries each tank's kill count so the payout can match.
+
 ## Hulls
 
 Everyone starts as a **Scuff**. At level 10 the tree splits into **Brace** (two barrels), **Longline** (a patient cannon), or **Hulker** (plate and a short temper). Later hulls are Triad, Scatterkettle, Needler, Kite, Ramhorn, Pitfall, and then Cadence, Hailspit, Lancer, Rookery, Ironhide, and Quagmire.

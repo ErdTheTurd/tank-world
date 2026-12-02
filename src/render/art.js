@@ -213,8 +213,76 @@ function paintHull(ctx, cls, paint, variant) {
   }
 }
 
-export function getHull(classId, paintIndex, variant) {
-  const key = classId + ":" + paintIndex + ":" + (variant % 3);
+const COLORWAYS = {
+  soot: { fill: "#3a342c", dark: "#1e1a16", light: "#8d8274", metal: "#6e675e" },
+  bone: { fill: "#efe2c8", dark: "#b6a78a", light: "#f7f1e4", metal: "#8a8176" },
+  moss: { fill: "#55643a", dark: "#2e3a20", light: "#a3b07a", metal: "#7c7668" },
+};
+
+function paintPattern(ctx, id, cls) {
+  const box = hullBox(cls.hull);
+  const cx = 90;
+  const cy = 75;
+  ctx.save();
+  jitterRect(ctx, cx - box.rx + 5, cy - box.ry + 4, box.rx * 2 - 10, box.ry * 2 - 8, 21, 1.1);
+  ctx.clip();
+  ctx.strokeStyle = INK;
+  ctx.fillStyle = INK;
+  ctx.lineWidth = 1;
+  ctx.lineCap = "round";
+  if (id === "ruled") {
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 3.6;
+    for (let y = cy - box.ry + 8; y < cy + box.ry - 2; y += 7.2) {
+      const wob = Math.sin(y * 0.9) * 0.8;
+      ctx.beginPath();
+      ctx.moveTo(cx - box.rx + 4, y);
+      ctx.quadraticCurveTo(cx, y + wob, cx + box.rx - 4, y - wob * 0.4);
+      ctx.stroke();
+    }
+  } else if (id === "hatch") {
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 3.3;
+    ctx.beginPath();
+    for (let i = -3; i <= 3; i++) {
+      const o = i * 12;
+      const j = Math.sin(i * 1.7) * 1.6;
+      ctx.moveTo(cx - box.rx + 1, cy + o + j);
+      ctx.lineTo(cx + box.rx - 1, cy + o - 20 - j);
+      ctx.moveTo(cx - box.rx + 1, cy + o - j);
+      ctx.lineTo(cx + box.rx - 1, cy + o + 20 + j);
+    }
+    ctx.stroke();
+  } else if (id === "stipple") {
+    const rnd = makeRand(77);
+    ctx.globalAlpha = 1;
+    for (let i = 0; i < 48; i++) {
+      const x = cx - box.rx + 6 + rnd() * (box.rx * 2 - 12);
+      const y = cy - box.ry + 5 + rnd() * (box.ry * 2 - 10);
+      const rad = 2.2 + rnd() * 1.5;
+      ctx.beginPath();
+      if (rnd() < 0.25) {
+        ctx.moveTo(x - rad, y);
+        ctx.lineTo(x + rad * 0.6, y + rad * 0.8);
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      } else {
+        ctx.arc(x, y, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function hullFinish(skin) {
+  if (COLORWAYS[skin] || skin === "ruled" || skin === "hatch" || skin === "stipple") return skin;
+  return "";
+}
+
+export function getHull(classId, paintIndex, variant, skin) {
+  const finish = hullFinish(skin);
+  const key = classId + ":" + paintIndex + ":" + (variant % 3) + ":" + finish;
   const hit = hullCache.get(key);
   if (hit) return hit;
   const canvas = document.createElement("canvas");
@@ -224,10 +292,120 @@ export function getHull(classId, paintIndex, variant) {
   canvas.height = lh * 2;
   const ctx = canvas.getContext("2d");
   ctx.scale(2, 2);
-  paintHull(ctx, CLASSES[classId], PAINTS[paintIndex] || PAINTS[0], variant % 3);
+  const base = PAINTS[paintIndex] || PAINTS[0];
+  const cls = CLASSES[classId];
+  paintHull(ctx, cls, COLORWAYS[skin] || base, variant % 3);
+  if (skin === "ruled" || skin === "hatch" || skin === "stipple") paintPattern(ctx, skin, cls);
   const sprite = { canvas, lw, lh };
   hullCache.set(key, sprite);
   return sprite;
+}
+
+function inkMark(ctx) {
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = RUST;
+  ctx.lineWidth = 3.6;
+  ctx.stroke();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
+export function drawDecal(ctx, id, barrel, recoil) {
+  if (!barrel || (id !== "chevron" && id !== "tally")) return;
+  const len = barrel.length;
+  ctx.save();
+  ctx.translate(0, barrel.oy || 0);
+  ctx.rotate(barrel.angle || 0);
+  ctx.translate(-(recoil || 0) * 5, 0);
+  if (id === "chevron") {
+    for (let n = 0; n < 2; n++) {
+      const x = len * 0.4 + n * 12;
+      ctx.beginPath();
+      ctx.moveTo(x, -9);
+      ctx.lineTo(x + 13, 0);
+      ctx.lineTo(x, 9);
+      inkMark(ctx);
+    }
+  } else {
+    const x0 = len * 0.22;
+    for (let i = 0; i < 5; i++) {
+      const x = x0 + i * 5.8;
+      ctx.beginPath();
+      ctx.moveTo(x, -8);
+      ctx.lineTo(x + 2.4, 8);
+      inkMark(ctx);
+    }
+  }
+  ctx.restore();
+}
+
+export function drawTreadNotches(ctx, rx, ry) {
+  const len = rx * 0.78;
+  const wid = Math.max(8, ry * 0.34);
+  ctx.save();
+  ctx.lineJoin = "round";
+  for (let side = -1; side <= 1; side += 2) {
+    const y = side * (ry + wid * 0.55);
+    for (let i = -2; i <= 2; i++) {
+      const x = i * (len * 0.34);
+      const h = wid * 0.95;
+      ctx.beginPath();
+      ctx.moveTo(x - 2.2, y - h * 0.42);
+      ctx.lineTo(x + 4.2, y - h * 0.12);
+      ctx.lineTo(x + 2.6, y + h * 0.46);
+      ctx.lineTo(x - 3.4, y + h * 0.16);
+      ctx.closePath();
+      ctx.fillStyle = BONE;
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+export function drawPlateBack(ctx, x, y, textWidth) {
+  const w = Math.min(168, textWidth + 16);
+  const top = y - 14;
+  ctx.beginPath();
+  ctx.moveTo(x - w / 2, top + 1);
+  ctx.lineTo(x + w / 2 + 2, top);
+  ctx.lineTo(x + w / 2 - 1, y + 5);
+  ctx.lineTo(x - w / 2 + 3, y + 4);
+  ctx.closePath();
+  ctx.fillStyle = BONE;
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+}
+
+export function drawPlateMark(ctx, id, x, y, textWidth) {
+  const half = Math.min(84, textWidth / 2 + 4);
+  ctx.beginPath();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.25;
+  ctx.lineCap = "round";
+  if (id === "underline") {
+    ctx.moveTo(x - half, y + 3);
+    ctx.quadraticCurveTo(x, y + 7, x + half, y + 2);
+    ctx.stroke();
+  } else if (id === "brackets") {
+    const top = y - 13;
+    const bot = y + 4;
+    ctx.moveTo(x - half + 5, top);
+    ctx.lineTo(x - half, top);
+    ctx.lineTo(x - half, bot);
+    ctx.lineTo(x - half + 5, bot);
+    ctx.moveTo(x + half - 5, top);
+    ctx.lineTo(x + half, top);
+    ctx.lineTo(x + half, bot);
+    ctx.lineTo(x + half - 5, bot);
+    ctx.stroke();
+  }
 }
 
 function stonePath(ctx, rad, seed, n, squash) {

@@ -3,8 +3,9 @@ import { createInput } from "./input.js";
 import { createUi } from "./ui.js";
 import { createView, drawTitlePlate, drawWorld, eatEvents, screenToWorld } from "./render/view.js";
 import { audioResume, playHit, playLevel, playShatter, playShot, setAudioEnabled } from "./audio.js";
-import { EV_HURT, EV_LEVEL, EV_SHATTER, EV_SHOT } from "./sim/constants.js";
+import { EV_DIE, EV_HURT, EV_LEVEL, EV_SHATTER, EV_SHOT } from "./sim/constants.js";
 import { applySnap, blendPoses, poseOf } from "./net/protocol.js";
+import { createLocalStore, createWallet } from "./shop/store.js";
 
 const canvas = document.getElementById("view");
 const ctx = canvas.getContext("2d", { alpha: false });
@@ -30,11 +31,14 @@ let olderPose = null;
 let newerPose = null;
 const STEP = 1 / 60;
 const params = new URLSearchParams(location.search);
+const wallet = createWallet(createLocalStore());
+const remoteLook = new Map();
 const netReady = import("./net/session.js");
 let joinGen = 0;
 
 function solo(mode, name) {
   leaveOnline();
+  view.wasAlive = null;
   world = createWorld({ mode, name, seed: (Math.random() * 0x7fffffff) | 0 });
   view.camX = world.tanks[0].x;
   view.camY = world.tanks[0].y;
@@ -55,10 +59,12 @@ function leaveOnline() {
   clientView = null;
   olderPose = null;
   newerPose = null;
+  remoteLook.clear();
 }
 
 function ensureMatch() {
   if (!session) return;
+  view.wasAlive = null;
   if (session.isHost()) {
     if (clientView) {
       world = clientView;
@@ -124,6 +130,13 @@ async function playOnline(mode, name) {
     },
     onPresence(ev) {
       if (!session) return;
+      if (ev.present) {
+        remoteLook.clear();
+        for (const [id, meta] of ev.present) remoteLook.set(id, meta && meta.c ? meta.c | 0 : 0);
+      }
+      if (ev.left) {
+        for (let i = 0; i < ev.left.length; i++) remoteLook.delete(ev.left[i]);
+      }
       if (hosting && world) {
         for (let i = 0; i < ev.left.length; i++) releaseSlot(world, ev.left[i]);
         for (let i = 0; i < ev.joined.length; i++) {
@@ -184,6 +197,7 @@ async function playOnline(mode, name) {
       if (!olderPose) olderPose = newerPose;
       world = clientView;
       if (phase !== "play") {
+        view.wasAlive = null;
         phase = "play";
         hosting = false;
         ui.setPhase("play");
@@ -194,6 +208,7 @@ async function playOnline(mode, name) {
       ui.showJoin("Finding a room…", "That one filled. Trying another.", 0.4);
     },
   });
+  session.setCosmetic(wallet.code());
   try {
     await session.quickPlay(mode, name, fixed || undefined);
   } catch (err) {
@@ -213,6 +228,13 @@ async function playOnline(mode, name) {
   ui.setPhase("lobby");
   ui.showLobby(session.info());
 }
+
+view.lookOf = (tank) => {
+  if (!tank) return 0;
+  if (tank.isPlayer) return wallet.code();
+  if (tank.sessionId && remoteLook.has(tank.sessionId)) return remoteLook.get(tank.sessionId) | 0;
+  return 0;
+};
 
 const ui = createUi({
   start(mode, name, link) {
@@ -268,7 +290,7 @@ const ui = createUi({
     setAudioEnabled(on);
     if (on) audioResume();
   },
-});
+}, wallet);
 
 setAudioEnabled(ui.soundOn());
 ui.setAuto(false);
@@ -347,6 +369,19 @@ function frame(now) {
     ui.showLobby(session.info());
   }
 
+  if (phase === "play" && world) {
+    const lived = localTank(world);
+    if (lived && lived.alive) {
+      if (!lived._lifeRun) {
+        lived._lifeT = 0;
+        lived._lifeRun = 1;
+      }
+      lived._lifeT += dt;
+    } else if (lived) {
+      lived._lifeRun = 0;
+    }
+  }
+
   const live = world && (phase === "play" || phase === "connecting" || phase === "lobby");
   if (live) {
     input.sample(cmd, (sx, sy, out) => screenToWorld(view, sx, sy, out));
@@ -368,7 +403,15 @@ function frame(now) {
         acc -= STEP;
         n++;
       }
-      if (session && hosting) session.broadcastSnap(world);
+      if (session && hosting) {
+        for (let i = 0; i < world.evN; i++) {
+          const ev = world.events[i];
+          if (ev.type !== EV_DIE) continue;
+          const dead = world.tanks[ev.a];
+          if (dead && !dead.isBot) session.noteJoin();
+        }
+        session.broadcastSnap(world);
+      }
       soundsFrom(world);
       eatEvents(world, view);
     } else if (clientView && newerPose && olderPose) {
@@ -386,6 +429,7 @@ function frame(now) {
     ui.sync(world, dt);
   }
 
+  view.mine = wallet.code();
   view.mx = input.state.mx;
   view.my = input.state.my;
   view.showCross = phase === "play" && !touch && input.state.overCanvas;
@@ -458,6 +502,11 @@ window.__tank = {
     return t ? { name: t.name, x: Math.round(t.x), y: Math.round(t.y), team: t.team, alive: t.alive } : null;
   },
   shells: () => (world ? world.shells.filter((s) => s.alive).length : 0),
+  coins: () => wallet.coins(),
+  look: () => wallet.code(),
+  owns: (id) => wallet.owns(id),
+  looks: () => [...remoteLook.entries()].map(([sid, c]) => ({ sid, c })),
+  fps: () => view.fps,
 };
 
 if (params.has("debug")) {

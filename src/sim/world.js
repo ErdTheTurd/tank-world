@@ -249,6 +249,8 @@ export function createWorld(opts) {
     deathLevel: 1,
     deathClass: "scuff",
     deathTime: 0,
+    deathKills: 0,
+    deathReady: false,
     teamScore: [0, 0],
     online: false,
     localSid: "",
@@ -737,6 +739,8 @@ function killTank(world, tank, killer, shapeType) {
     world.deathLevel = tank.level;
     world.deathClass = tank.classId;
     world.deathTime = world.time;
+    world.deathKills = tank.kills;
+    world.deathReady = true;
     if (killer >= 0 && world.tanks[killer]) {
       world.killerName = world.tanks[killer].name;
       world.killerKind = "tank";
@@ -1365,6 +1369,7 @@ function respawnPlayer(world) {
   world.playerDead = false;
   world.time = 0;
   world.killerName = "";
+  world.deathReady = false;
   considerChoice(tank);
 }
 
@@ -1556,6 +1561,7 @@ function respawnHuman(world, tank) {
     world.playerDead = false;
     world.time = 0;
     world.killerName = "";
+    world.deathReady = false;
   }
   considerChoice(tank);
 }

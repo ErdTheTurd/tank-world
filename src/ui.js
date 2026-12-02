@@ -4,6 +4,9 @@ import { CLASSES } from "./sim/classes.js";
 import { STATS, STAT_CAP, EV_CLASS, EV_DIE, EV_LEVEL } from "./sim/constants.js";
 import { localTank } from "./sim/world.js";
 import { PAINTS, drawBarrel, drawTreads, drawTurret, getHull, hullBox } from "./render/art.js";
+import { playTick } from "./audio.js";
+import { coinLine, coinParts } from "./shop/purse.js";
+import { mountStall } from "./shop/stall.js";
 
 function readStore(key) {
   try {
@@ -56,7 +59,7 @@ function paintCard(canvas, classId) {
   for (let i = 0; i < cls.barrels.length; i++) drawBarrel(ctx, cls.barrels[i], 0);
 }
 
-export function createUi(handlers) {
+export function createUi(handlers, wallet) {
   const $ = (id) => document.getElementById(id);
   const title = $("title");
   const hud = $("hud");
@@ -142,10 +145,19 @@ export function createUi(handlers) {
   const overHull = $("over-hull");
   const overTime = $("over-time");
   const overBest = $("over-best");
+  const overCoins = $("over-coins");
+  const overEarn = $("over-earn");
+  const purse = $("purse");
 
   nick.value = readStore("tankworld-name") || "";
   let bestScore = Number(readStore("tankworld-best") || 0) || 0;
   best.textContent = bestScore ? "Best scratch  " + bestScore : "No scratch yet";
+  let screen = "title";
+
+  function paintPurse() {
+    if (purse && wallet) purse.textContent = "Purse  " + wallet.coins();
+  }
+  paintPurse();
 
   let soundOn = readStore("tankworld-sound") !== "0";
   const statButtons = [];
@@ -184,9 +196,18 @@ export function createUi(handlers) {
   });
   $("pause").addEventListener("click", () => handlers.pause());
   $("resume").addEventListener("click", () => handlers.resume());
-  $("quit").addEventListener("click", () => handlers.menu());
-  $("again").addEventListener("click", () => handlers.respawn());
-  $("menu").addEventListener("click", () => handlers.menu());
+  $("quit").addEventListener("click", () => {
+    flushPay();
+    handlers.menu();
+  });
+  $("again").addEventListener("click", () => {
+    flushPay();
+    handlers.respawn();
+  });
+  $("menu").addEventListener("click", () => {
+    flushPay();
+    handlers.menu();
+  });
   autoBtn.addEventListener("click", () => handlers.toggleAuto());
   soundBtn.addEventListener("click", () => {
     soundOn = !soundOn;
@@ -206,6 +227,102 @@ export function createUi(handlers) {
   let bannerT = 0;
   let toastT = 0;
   let sawDead = false;
+  let liveWorld = null;
+  let payToken = 0;
+  let payGranted = 0;
+  let paySnap = null;
+
+  const stall = mountStall(wallet, {
+    onChange: paintPurse,
+    phase: () => screen,
+  });
+  $("stall").addEventListener("click", () => stall.open());
+
+  function lifeStats(world) {
+    const me = localTank(world);
+    if (world.deathReady) {
+      return {
+        score: world.deathScore | 0,
+        level: world.deathLevel | 0 || 1,
+        time: world.deathTime || 0,
+        kills: world.deathKills | 0,
+        classId: world.deathClass,
+      };
+    }
+    return {
+      score: me ? me.score | 0 : 0,
+      level: me ? me.level | 0 || 1 : 1,
+      time: me && Number.isFinite(me._lifeT) ? me._lifeT : 0,
+      kills: me ? me.kills | 0 : 0,
+      classId: me && me.classId ? me.classId : "scuff",
+    };
+  }
+
+  function payParts() {
+    const live = liveWorld ? lifeStats(liveWorld) : paySnap;
+    const base = paySnap || live;
+    return coinParts({
+      score: base.score,
+      level: base.level,
+      time: base.time,
+      kills: Math.max(base.kills | 0, live ? live.kills : 0),
+    });
+  }
+
+  function flushPay() {
+    if (!paySnap) return;
+    const parts = payParts();
+    const add = parts.total - payGranted;
+    if (add > 0 && wallet) wallet.addCoins(add);
+    payGranted = Math.max(payGranted, parts.total);
+    paySnap = null;
+    payToken++;
+    if (overCoins) overCoins.textContent = String(parts.total);
+    paintPurse();
+    if (stall.isOpen()) stall.refresh();
+  }
+
+  function startPay(world) {
+    payToken++;
+    const token = payToken;
+    paySnap = lifeStats(world);
+    payGranted = 0;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const first = coinParts(paySnap);
+    if (overEarn) overEarn.textContent = coinLine(first);
+    const finish = () => {
+      if (token !== payToken) return;
+      const parts = payParts();
+      const add = parts.total - payGranted;
+      if (add > 0 && wallet) wallet.addCoins(add);
+      payGranted = parts.total;
+      if (overCoins) overCoins.textContent = String(parts.total);
+      if (overEarn) overEarn.textContent = coinLine(parts);
+      paintPurse();
+    };
+    if (reduce || !overCoins) {
+      finish();
+      return;
+    }
+    overCoins.textContent = "0";
+    const t0 = performance.now();
+    let sounded = 0;
+    const stepCoins = (now) => {
+      if (token !== payToken) return;
+      const parts = payParts();
+      const dur = 880 + Math.min(520, parts.total * 10);
+      const u = Math.min(1, (now - t0) / dur);
+      const shown = Math.round(parts.total * (1 - (1 - u) * (1 - u)));
+      overCoins.textContent = String(shown);
+      if (parts.total > 0 && sounded < 4 && shown >= ((sounded + 1) / 4) * parts.total) {
+        sounded += 1;
+        playTick();
+      }
+      if (u < 1) requestAnimationFrame(stepCoins);
+      else finish();
+    };
+    requestAnimationFrame(stepCoins);
+  }
   let lastLevel = 1;
   let lastClass = "";
   let lastScore = "0";
@@ -219,9 +336,9 @@ export function createUi(handlers) {
   }
 
   function showDeath(world) {
-    const sc = world.deathScore;
-    if (sc > bestScore) {
-      bestScore = sc;
+    const run = lifeStats(world);
+    if (run.score > bestScore) {
+      bestScore = run.score;
       writeStore("tankworld-best", String(bestScore));
       best.textContent = "Best scratch  " + bestScore;
     }
@@ -231,12 +348,13 @@ export function createUi(handlers) {
         : world.killerKind === "shape"
           ? "You leaned on a " + world.killerName.toLowerCase() + "."
           : "The paper took you back.";
-    overScore.textContent = String(sc);
-    overLevel.textContent = String(world.deathLevel);
-    overHull.textContent = CLASSES[world.deathClass].name;
-    overTime.textContent = clock(world.deathTime);
+    overScore.textContent = String(run.score);
+    overLevel.textContent = String(run.level);
+    overHull.textContent = CLASSES[run.classId] ? CLASSES[run.classId].name : "Scuff";
+    overTime.textContent = clock(run.time);
     overBest.textContent = String(bestScore);
     over.hidden = false;
+    startPay(world);
   }
 
   return {
@@ -247,9 +365,12 @@ export function createUi(handlers) {
       return cleanName(nick.value);
     },
     setPhase(phase) {
+      screen = phase;
+      if (phase !== "title" && stall.isOpen()) stall.close();
       document.body.classList.toggle("playing", phase === "play");
       document.body.classList.toggle("paused", phase === "pause");
-      title.hidden = phase !== "title";
+      title.hidden = phase !== "title" || stall.isOpen();
+      if (phase === "title") paintPurse();
       hud.hidden = phase !== "play" && phase !== "pause";
       pause.hidden = phase !== "pause";
       lobby.hidden = phase !== "lobby";
@@ -293,6 +414,7 @@ export function createUi(handlers) {
       document.body.classList.toggle("touch", on);
     },
     sync(world, dt) {
+      liveWorld = world;
       const player = localTank(world);
       if (bannerT > 0) {
         bannerT -= dt;
