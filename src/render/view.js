@@ -7,9 +7,11 @@ import { CLASSES } from "../sim/classes.js";
 import { ARENA } from "../sim/constants.js";
 import { EV_DIE, EV_HURT, EV_LEVEL, EV_POP, EV_SHATTER, EV_SHOT, EV_XP } from "../sim/constants.js";
 import { clamp } from "../sim/math.js";
+import { localTank } from "../sim/world.js";
 import {
   BONE,
   FIELD_MARKS,
+  FIELD_PATCHES,
   FIELD_STAINS,
   INK,
   INK_SOFT,
@@ -25,6 +27,7 @@ import {
   getDoodles,
   getHull,
   getPaper,
+  getPatches,
   getShape,
   getShell,
   getStains,
@@ -100,12 +103,12 @@ function burst(view, kind, x, y, n, speed, life, r, tint) {
 }
 
 export function eatEvents(world, view) {
-  const player = world.tanks[0];
+  const player = localTank(world);
   for (let i = 0; i < world.evN; i++) {
     const e = world.events[i];
     if (e.type === EV_SHOT) {
       burst(view, 0, e.x, e.y, view.reduce ? 2 : 5, 40, 0.28, 3.5, 0);
-      if (e.a === 0 && !view.reduce) view.shake = Math.min(view.shake + 1.4, 6);
+      if (player && e.a === player.index && !view.reduce) view.shake = Math.min(view.shake + 1.4, 6);
     } else if (e.type === EV_POP) {
       burst(view, 1, e.x, e.y, 3, 50, 0.22, 2, 1);
     } else if (e.type === EV_HURT) {
@@ -113,22 +116,22 @@ export function eatEvents(world, view) {
       if (idx >= 3000) view.droneFlash[idx - 3000] = 1;
       else if (idx >= 1000) view.shapeFlash[idx - 1000] = 1;
       else view.tankFlash[idx] = 1;
-      burst(view, 1, e.x, e.y, 4, 70, 0.25, 2.2, 1);
-      if (idx === 0) view.shake = Math.min(8, view.shake + Math.min(6, e.b * 0.12));
+      burst(view, 1, e.x, e.y, view.reduce ? 2 : 7, 90, 0.32, 3.1, 1);
+      if (player && idx === player.index && !view.reduce) view.shake = Math.min(5, view.shake + 3.1);
     } else if (e.type === EV_SHATTER) {
-      const n = e.a === 4 ? 14 : e.a === 3 ? 10 : 7;
-      burst(view, 2, e.x, e.y, view.reduce ? 4 : n, 90 + e.a * 16, 0.55, 3 + e.a, e.a);
-      if (player.alive) {
+      const n = e.a === 4 ? 22 : e.a === 3 ? 16 : 12;
+      burst(view, 2, e.x, e.y, view.reduce ? 4 : n, 120 + e.a * 18, 0.7, 4.2 + e.a, e.a);
+      if (player && player.alive) {
         const dx = e.x - player.x;
         const dy = e.y - player.y;
         if (dx * dx + dy * dy < 220 * 220) view.shake = Math.min(7, view.shake + e.a * 0.35);
       }
     } else if (e.type === EV_DIE) {
       burst(view, 2, e.x, e.y, view.reduce ? 4 : 9, 110, 0.6, 5, 1);
-      if (e.a === 0) view.shake = view.reduce ? 0 : 9;
-    } else if (e.type === EV_LEVEL && e.a === 0) {
+      if (player && e.a === player.index) view.shake = view.reduce ? 0 : 9;
+    } else if (e.type === EV_LEVEL && player && e.a === player.index) {
       view.shake = Math.min(5, view.shake + 2);
-    } else if (e.type === EV_XP && e.a === 0) {
+    } else if (e.type === EV_XP && player && e.a === player.index) {
       spawn(view, 3, e.x, e.y - 10, 0, -28, 0.7, e.b, 2);
     }
   }
@@ -139,7 +142,7 @@ function edgeWob(n) {
 }
 
 function roundCamera(view, world, dt) {
-  const player = world.tanks[0];
+  const player = localTank(world);
   let fx = player.x;
   let fy = player.y;
   if (player.alive) {
@@ -158,7 +161,7 @@ function roundCamera(view, world, dt) {
   view.camX = clamp(view.camX, Math.min(hw - 60, ARENA / 2), Math.max(ARENA - hw + 60, ARENA / 2));
   view.camY = clamp(view.camY, Math.min(hh - 60, ARENA / 2), Math.max(ARENA - hh + 60, ARENA / 2));
   if (view.reduce) view.shake = 0;
-  else view.shake *= Math.exp(-dt * 7);
+  else view.shake *= Math.exp(-dt * 4.2);
 }
 
 export function screenToWorld(view, sx, sy, out) {
@@ -173,7 +176,7 @@ function inView(view, x, y, pad) {
   return Math.abs(x - view.camX) < hw && Math.abs(y - view.camY) < hh;
 }
 
-function drawArena(ctx, view) {
+function drawArena(ctx, view, world) {
   if (!view.pattern) view.pattern = ctx.createPattern(getPaper(), "repeat");
   ctx.fillStyle = PAPER_DEEP;
   const hw = view.w / view.zoom + 40;
@@ -181,6 +184,37 @@ function drawArena(ctx, view) {
   ctx.fillRect(view.camX - hw, view.camY - hh, hw * 2, hh * 2);
   ctx.fillStyle = view.pattern;
   ctx.fillRect(0, 0, ARENA, ARENA);
+
+  const patches = getPatches();
+  for (let i = 0; i < FIELD_PATCHES.length; i++) {
+    const p = FIELD_PATCHES[i];
+    if (!inView(view, p.x, p.y, 160)) continue;
+    const img = patches[p.kind];
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rot);
+    ctx.scale(p.s, p.s);
+    ctx.drawImage(img, -img.width / 2, -img.height / 2);
+    ctx.restore();
+  }
+
+  if (world.mode === "teams") {
+    const mid = ARENA / 2;
+    ctx.fillStyle = "rgba(156, 58, 58, 0.13)";
+    ctx.fillRect(0, 0, mid, ARENA);
+    ctx.fillStyle = "rgba(40, 78, 128, 0.13)";
+    ctx.fillRect(mid, 0, mid, ARENA);
+    ctx.strokeStyle = "rgba(36, 28, 21, 0.45)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let y = 0; y <= ARENA; y += 22) {
+      ctx.moveTo(mid + edgeWob(y) * 0.4, y);
+      ctx.lineTo(mid + edgeWob(y + 22) * 0.4, Math.min(ARENA, y + 22));
+    }
+    ctx.stroke();
+    drawBase(ctx, mid * 0.42, mid, "#9c3a3a", "red");
+    drawBase(ctx, mid * 1.58, mid, "#2f5580", "blue");
+  }
 
   const stains = getStains();
   for (let i = 0; i < FIELD_STAINS.length; i++) {
@@ -190,8 +224,8 @@ function drawArena(ctx, view) {
     ctx.drawImage(img, s.x - img.width / 2, s.y - img.height / 2);
   }
 
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = "rgba(36, 28, 21, 0.08)";
+  ctx.lineWidth = 1.25;
+  ctx.strokeStyle = "rgba(36, 28, 21, 0.16)";
   const left = Math.max(0, view.camX - hw);
   const right = Math.min(ARENA, view.camX + hw);
   const top = Math.max(0, view.camY - hh);
@@ -226,6 +260,26 @@ function drawArena(ctx, view) {
     ctx.drawImage(doodles[m.kind], -32, -32, 64, 64);
     ctx.restore();
   }
+}
+
+function drawBase(ctx, x, y, color, label) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(0, 0, 54, 0.2, Math.PI * 1.8);
+  ctx.stroke();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, 46, 0.4, Math.PI * 1.5);
+  ctx.stroke();
+  ctx.fillStyle = INK;
+  ctx.font = '700 13px "Fraunces TW", serif';
+  ctx.textAlign = "center";
+  ctx.fillText(label, 0, 4);
+  ctx.restore();
 }
 
 function drawBorder(ctx) {
@@ -270,11 +324,17 @@ function drawShape(ctx, view, shape) {
   ctx.drawImage(spr.canvas, -d / 2, -d / 2, d, d);
   drawCracks(ctx, shape.seed, shape.r * 0.9, shape.hp / shape.maxHp);
   if (flash > 0.05) {
-    ctx.globalAlpha = Math.min(0.65, flash);
+    ctx.globalAlpha = Math.min(0.72, flash);
     ctx.fillStyle = BONE;
     ctx.beginPath();
-    ctx.arc(0, 0, shape.r * 0.72, 0, Math.PI * 2);
+    ctx.arc(0, 0, shape.r * (0.55 + flash * 0.45), 0, Math.PI * 2);
     ctx.fill();
+    ctx.globalAlpha = Math.min(0.9, flash);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, shape.r * 0.95, 0.2, Math.PI * 1.2);
+    ctx.stroke();
   }
   ctx.restore();
 }
@@ -309,12 +369,21 @@ function drawOneTank(ctx, view, tank, time) {
   ctx.restore();
 
   if (tank.invuln > 0) {
-    ctx.globalAlpha = 0.45 + Math.sin(time * 18) * (view.reduce ? 0 : 0.2);
+    const n = 8;
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([4, 5]);
+    ctx.lineWidth = 1.25;
+    ctx.globalAlpha = view.reduce ? 0.75 : 0.62;
+    for (let k = 0; k < n; k++) {
+      const a = (view.reduce ? 0.4 : time * 1.6) + (k / n) * Math.PI * 2;
+      const rad = tank.r + 9;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * (rad * 0.92));
+      ctx.lineTo(Math.cos(a + 0.42) * (rad + 8), Math.sin(a + 0.42) * (rad * 0.92 + 8));
+      ctx.stroke();
+    }
+    ctx.setLineDash([3, 6]);
     ctx.beginPath();
-    ctx.arc(0, 0, tank.r + 8, 0, Math.PI * 2);
+    ctx.arc(0, 0, tank.r + 14, time * 0.7, time * 0.7 + Math.PI * 1.35);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.globalAlpha = 1;
@@ -362,9 +431,20 @@ function drawOneTank(ctx, view, tank, time) {
 
 function drawMinimap(ctx, view, world) {
   const touch = view.sticks && view.sticks.on;
-  const s = touch ? 78 : 148;
-  const x = touch ? 12 : view.w - s - 18;
-  const y = touch ? view.h - s - 108 : view.h - s - 16;
+  const portrait = view.h > view.w && view.w <= 720;
+  const compact = view.h <= 520;
+  let s = compact ? 58 : touch ? 78 : 148;
+  let x = view.w - s - 18;
+  let y = view.h - s - 16;
+  if (portrait) {
+    s = 68;
+    x = 10;
+    y = 96;
+  } else if (touch) {
+    s = compact ? 54 : 72;
+    x = 10;
+    y = compact ? 58 : 72;
+  }
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(-0.02);
@@ -567,7 +647,7 @@ export function drawWorld(ctx, view, world, dt) {
     if (view.tankFlash[i] > 0) view.tankFlash[i] = Math.max(0, view.tankFlash[i] - dt * 6);
   }
   for (let i = 0; i < world.shapeN; i++) {
-    if (view.shapeFlash[i] > 0) view.shapeFlash[i] = Math.max(0, view.shapeFlash[i] - dt * 6);
+    if (view.shapeFlash[i] > 0) view.shapeFlash[i] = Math.max(0, view.shapeFlash[i] - dt * 3.2);
   }
   for (let i = 0; i < view.droneFlash.length; i++) {
     if (view.droneFlash[i] > 0) view.droneFlash[i] = Math.max(0, view.droneFlash[i] - dt * 6);
@@ -586,7 +666,7 @@ export function drawWorld(ctx, view, world, dt) {
   ctx.scale(view.zoom, view.zoom);
   ctx.translate(-view.camX, -view.camY);
 
-  drawArena(ctx, view);
+  drawArena(ctx, view, world);
 
   for (let i = 0; i < world.traps.length; i++) {
     const t = world.traps[i];
@@ -610,14 +690,14 @@ export function drawWorld(ctx, view, world, dt) {
     ctx.beginPath();
     ctx.moveTo(view.trailX[base + TRAIL - 1], view.trailY[base + TRAIL - 1]);
     for (let k = TRAIL - 2; k >= 0; k--) ctx.lineTo(view.trailX[base + k], view.trailY[base + k]);
-    ctx.strokeStyle = "rgba(36, 28, 21, 0.35)";
-    ctx.lineWidth = Math.max(1, s.r * 0.45);
+    ctx.strokeStyle = "rgba(36, 28, 21, 0.55)";
+    ctx.lineWidth = Math.max(1.6, s.r * 0.7);
     ctx.stroke();
     ctx.save();
     ctx.translate(s.x, s.y);
     ctx.rotate(Math.atan2(s.vy, s.vx));
-    const w = s.r * 3.1;
-    ctx.drawImage(shellImg, -w * 0.7, -w * 0.28, w, w * 0.5);
+    const w = s.r * 4.2;
+    ctx.drawImage(shellImg, -w * 0.72, -w * 0.22, w, w * 0.42);
     ctx.restore();
   }
 
@@ -638,7 +718,6 @@ export function drawWorld(ctx, view, world, dt) {
   for (let i = 0; i < world.tankN; i++) {
     const t = world.tanks[i];
     if (!t.alive || !inView(view, t.x, t.y, 80)) continue;
-    if (t.invuln > 0 && !view.reduce && Math.sin(time * 22) > 0.35) ctx.globalAlpha = 0.65;
     drawOneTank(ctx, view, t, time);
     ctx.globalAlpha = 1;
   }
@@ -651,8 +730,10 @@ export function drawWorld(ctx, view, world, dt) {
   drawMinimap(ctx, view, world);
   if (view.showCross && view.mx >= 0) drawCross(ctx, view.mx, view.my);
   if (view.sticks && view.sticks.on) {
-    drawStick(ctx, view.sticks.left, 78, view.h - 86, "roll");
-    drawStick(ctx, view.sticks.right, view.w - 78, view.h - 86, "aim");
+    const portrait = view.h > view.w && view.w <= 720;
+    const lift = portrait ? 78 : 86;
+    drawStick(ctx, view.sticks.left, 72, view.h - lift, "roll");
+    drawStick(ctx, view.sticks.right, view.w - 72, view.h - lift, "aim");
   }
   if (view.showFps) {
     ctx.fillStyle = INK;

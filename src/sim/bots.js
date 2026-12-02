@@ -4,7 +4,7 @@
  */
 
 import { CLASSES, preferRange, fireRange, fireTolerance } from "./classes.js";
-import { ARENA, STAT_CAP } from "./constants.js";
+import { ARENA, MID, STAT_CAP } from "./constants.js";
 import { angDiff } from "./math.js";
 
 const PREF = {
@@ -86,6 +86,13 @@ function hostile(world, a, b) {
   return true;
 }
 
+function spared(world, hunter, prey) {
+  if (hunter.roused === prey.index) return false;
+  if (world.time < 30 && prey.level < 5) return true;
+  if (world.time < 120 && !prey.isBot && prey.level < 8) return true;
+  return false;
+}
+
 function rethink(world, tank) {
   let threat = null;
   let threatD = 560 * 560;
@@ -99,11 +106,21 @@ function rethink(world, tank) {
     const dx = o.x - tank.x;
     const dy = o.y - tank.y;
     const d2 = dx * dx + dy * dy;
-    if (d2 < threatD && (o.level >= tank.level - 2 || o.hp > tank.hp * 0.85)) {
+    if (d2 < threatD && !spared(world, tank, o) && (o.level >= tank.level - 2 || o.hp > tank.hp * 0.85)) {
       threat = o;
       threatD = d2;
     }
     if (d2 > 900 * 900) continue;
+    if (o.invuln > 0 && !o.isBot) continue;
+    if (spared(world, tank, o)) continue;
+    if (world.time < 120 && tank.roused === o.index && d2 > 480 * 480) continue;
+    // Don't cross the map to delete a new driver. Fight them only if they
+    // are already nearby, and only press a much weaker one up close.
+    if (!o.isBot) {
+      const bullyNow = tank.persona === "bully" && ((tank.seed + (world.time | 0)) % 23 === 0);
+      if (d2 > 420 * 420 && !bullyNow) continue;
+      if (tank.level > o.level + 1 && d2 > 190 * 190 && !bullyNow) continue;
+    }
     const d = Math.sqrt(d2);
     const canHunt =
       tank.persona === "bully"
@@ -133,7 +150,9 @@ function rethink(world, tank) {
     tank.persona === "poacher" ||
     tank.persona === "bully" ||
     tank.persona === "bruiser";
-  if (prey && (hungry || prey.hp < prey.maxHp * 0.4)) {
+  const farming = world.time < 120 && tank.roused !== (prey && prey.index);
+  if (prey && farming && prey.hp > prey.maxHp * 0.35) prey = null;
+  if (prey && (hungry || prey.hp < prey.maxHp * 0.4 || tank.roused === prey.index)) {
     tank.mode = "hunt";
     tank.targetKind = "tank";
     tank.target = prey.index;
@@ -178,6 +197,7 @@ function pickShape(world, tank) {
       const ox = o.x - s.x;
       const oy = o.y - s.y;
       if (ox * ox + oy * oy < 160 * 160 && o.level > tank.level + 1) score += 420;
+      if (world.time < 120 && !o.isBot && o.level < 8 && ox * ox + oy * oy < 280 * 280) score += 760;
     }
     if (score < bestScore) {
       bestScore = score;
@@ -234,6 +254,11 @@ export function controlBot(world, tank, dt) {
   if (target && tank.mode === "flee") {
     sx = tank.x - target.x;
     sy = tank.y - target.y;
+    if (world.mode === "teams") {
+      const homeX = tank.team === 0 ? MID * 0.35 : MID * 1.65;
+      sx += (homeX - tank.x) * 0.35;
+      sy += (MID - tank.y) * 0.15;
+    }
     ax = target.x + target.vx * 0.25 - tank.x;
     ay = target.y + target.vy * 0.25 - tank.y;
     haveAim = true;
@@ -286,6 +311,21 @@ export function controlBot(world, tank, dt) {
     }
   }
 
+  if (world.time < 120) {
+    for (let i = 0; i < world.tankN; i++) {
+      const o = tanks[i];
+      if (!o.alive || o.isBot || !spared(world, tank, o)) continue;
+      const dx = tank.x - o.x;
+      const dy = tank.y - o.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > 460 * 460 || d2 < 1) continue;
+      const d = Math.sqrt(d2);
+      const push = (1 - d / 460) * 240;
+      sx += (dx / d) * push;
+      sy += (dy / d) * push;
+    }
+  }
+
   if (tank.x < 240) sx += (240 - tank.x) * 0.9;
   if (tank.y < 240) sy += (240 - tank.y) * 0.9;
   if (tank.x > ARENA - 240) sx -= (tank.x - (ARENA - 240)) * 0.9;
@@ -314,7 +354,8 @@ export function controlBot(world, tank, dt) {
   }
 
   tank.wantFire = false;
-  if (target && haveAim) {
+  if (tank.holdFire > 0) tank.holdFire -= dt;
+  if (target && haveAim && tank.holdFire <= 0) {
     const dist = Math.hypot(target.x - tank.x, target.y - tank.y);
     const want = Math.atan2(tank.aimY - tank.y, tank.aimX - tank.x);
     const aligned = Math.abs(angDiff(tank.turret, want)) < fireTolerance(tank.classId);

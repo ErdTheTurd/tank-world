@@ -2,6 +2,7 @@
 
 import { CLASSES } from "./sim/classes.js";
 import { STATS, STAT_CAP, EV_CLASS, EV_DIE, EV_LEVEL } from "./sim/constants.js";
+import { localTank } from "./sim/world.js";
 import { PAINTS, drawBarrel, drawTreads, drawTurret, getHull, hullBox } from "./render/art.js";
 
 function readStore(key) {
@@ -76,9 +77,65 @@ export function createUi(handlers) {
   const banner = $("banner");
   const bannerKicker = $("banner-kicker");
   const bannerMain = $("banner-main");
+  const scrapHint = $("scrap-hint");
+  const modeNote = $("mode-note");
+  const modeFfa = $("mode-ffa");
+  const modeTeam = $("mode-team");
+  let mode = "ffa";
+  let link = "solo";
+  const linkSolo = $("link-solo");
+  const linkOnline = $("link-online");
+  function paintLink() {
+    linkSolo.classList.toggle("on", link === "solo");
+    linkOnline.classList.toggle("on", link === "online");
+    linkSolo.setAttribute("aria-pressed", link === "solo" ? "true" : "false");
+    linkOnline.setAttribute("aria-pressed", link === "online" ? "true" : "false");
+  }
+  linkSolo.addEventListener("click", () => {
+    link = "solo";
+    paintLink();
+  });
+  linkOnline.addEventListener("click", () => {
+    link = "online";
+    paintLink();
+  });
+  paintLink();
+  function paintMode() {
+    modeFfa.setAttribute("aria-pressed", mode === "ffa" ? "true" : "false");
+    modeTeam.setAttribute("aria-pressed", mode === "teams" ? "true" : "false");
+    modeFfa.classList.toggle("on", mode === "ffa");
+    modeTeam.classList.toggle("on", mode === "teams");
+    modeNote.textContent =
+      mode === "teams"
+        ? "Two sides. Red keeps the left, blue the right. No shots at your own ink."
+        : "Free-for-all. Every hull for itself.";
+  }
+  modeFfa.addEventListener("click", () => {
+    mode = "ffa";
+    paintMode();
+  });
+  modeTeam.addEventListener("click", () => {
+    mode = "teams";
+    paintMode();
+  });
+  paintMode();
   const autoBtn = $("auto");
   const soundBtn = $("sound");
+  const lobby = $("lobby");
+  const lobbyList = $("lobby-list");
+  const lobbyTimer = $("lobby-timer");
+  const join = $("join");
+  const joinTitle = $("join-title");
+  const joinCopy = $("join-copy");
+  const joinFill = $("join-fill");
   const toast = $("toast");
+  $("start-now").addEventListener("click", () => handlers.startNow());
+  $("lobby-leave").addEventListener("click", () => handlers.menu());
+  $("join-cancel").addEventListener("click", () => handlers.cancelJoin());
+  board.addEventListener("click", () => {
+    if (!document.body.classList.contains("portrait")) return;
+    board.classList.toggle("open");
+  });
   const overBy = $("over-by");
   const overScore = $("over-score");
   const overLevel = $("over-level");
@@ -123,12 +180,7 @@ export function createUi(handlers) {
     const name = cleanName(nick.value);
     nick.value = name === "Wanderer" && !nick.value.trim() ? "" : nick.value;
     writeStore("tankworld-name", name);
-    handlers.start("ffa", name);
-  });
-  $("teams").addEventListener("click", () => {
-    const name = cleanName(nick.value);
-    writeStore("tankworld-name", name);
-    handlers.start("teams", name);
+    handlers.start(mode, name, link);
   });
   $("pause").addEventListener("click", () => handlers.pause());
   $("resume").addEventListener("click", () => handlers.resume());
@@ -167,7 +219,6 @@ export function createUi(handlers) {
   }
 
   function showDeath(world) {
-    const t = world.tanks[0];
     const sc = world.deathScore;
     if (sc > bestScore) {
       bestScore = sc;
@@ -199,12 +250,39 @@ export function createUi(handlers) {
       document.body.classList.toggle("playing", phase === "play");
       document.body.classList.toggle("paused", phase === "pause");
       title.hidden = phase !== "title";
-      hud.hidden = phase === "title";
+      hud.hidden = phase !== "play" && phase !== "pause";
       pause.hidden = phase !== "pause";
-      if (phase !== "play") {
-        choice.hidden = true;
+      lobby.hidden = phase !== "lobby";
+      join.hidden = phase !== "connecting";
+      if (phase !== "play") choice.hidden = true;
+      if (phase === "title" || phase === "pause" || phase === "lobby" || phase === "connecting") over.hidden = true;
+    },
+    showJoin(titleText, copy, frac) {
+      joinTitle.textContent = titleText;
+      joinCopy.textContent = copy;
+      const pct = Math.max(0, Math.min(1, frac || 0));
+      joinFill.style.width = Math.round(pct * 100) + "%";
+    },
+    setLayout(flags) {
+      document.body.classList.toggle("portrait", !!flags.portrait);
+      document.body.classList.toggle("short", !!flags.short);
+      if (!flags.portrait) board.classList.remove("open");
+    },
+    notice(text) {
+      toast.textContent = text;
+      toast.hidden = !text;
+      toastT = text ? 3.2 : 0;
+    },
+    showLobby(info) {
+      lobbyList.replaceChildren();
+      const names = (info && info.names) || [];
+      for (let i = 0; i < names.length; i++) {
+        const li = document.createElement("li");
+        li.textContent = names[i] + (i === 0 ? " · host" : "");
+        lobbyList.appendChild(li);
       }
-      if (phase === "title" || phase === "pause") over.hidden = true;
+      const left = info && info.startsAt ? Math.max(0, Math.ceil((info.startsAt - Date.now()) / 1000)) : 0;
+      lobbyTimer.textContent = info && info.phase === "lobby" ? "Starting in " + left + "s. The host's field stays as it is." : "Joining the field.";
     },
     setAuto(on) {
       autoBtn.classList.toggle("on", on);
@@ -215,7 +293,7 @@ export function createUi(handlers) {
       document.body.classList.toggle("touch", on);
     },
     sync(world, dt) {
-      const player = world.tanks[0];
+      const player = localTank(world);
       if (bannerT > 0) {
         bannerT -= dt;
         if (bannerT <= 0) banner.hidden = true;
@@ -279,9 +357,15 @@ export function createUi(handlers) {
         xpFill.style.width = pct + "%";
       }
 
-      scrap.textContent = player.points === 1 ? "1 scrap" : player.points + " scrap";
+      scrap.textContent = player.points + " scrap";
       scrap.classList.toggle("hot", player.points > 0);
-      upgrades.hidden = player.points <= 0;
+      scrapHint.textContent =
+        player.points > 0
+          ? "Spend the scrap before you leak. Keys 1–8, or tap a ticket."
+          : "Each level hands you one scrap. The tickets wait until then.";
+      upgrades.classList.toggle("locked", player.points <= 0);
+      const portrait = document.body.classList.contains("portrait");
+      upgrades.hidden = portrait && player.points <= 0;
       for (let i = 0; i < statButtons.length; i++) {
         const b = statButtons[i];
         const have = player.stat[i];
@@ -339,27 +423,42 @@ export function createUi(handlers) {
         parts.push(t);
       }
       parts.sort((a, b) => b.score - a.score || b.level - a.level);
-      let line = "";
+      let line = world.mode === "teams" ? world.teamScore[0] + "/" + world.teamScore[1] + "|" : "";
       const top = Math.min(cap, parts.length);
+      const pinned = [];
+      for (let i = 0; i < parts.length; i++) {
+        if (!parts[i].isBot && i >= top) pinned.push(parts[i]);
+      }
       for (let i = 0; i < top; i++) {
         const t = parts[i];
         line += (t.isPlayer ? "*" : "") + t.name + ":" + t.score + ":" + t.level + ":" + t.paint + "|";
       }
+      for (let i = 0; i < pinned.length; i++) line += "pin:" + pinned[i].name + "|";
       if (line !== boardSig) {
         boardSig = line;
         board.replaceChildren();
         const head = document.createElement("li");
         head.className = "head";
-        head.textContent = world.mode === "teams" ? "Two inks" : "On the paper";
+        if (world.mode === "teams") {
+          const red = document.createElement("span");
+          red.className = "team-red";
+          red.textContent = "Red " + world.teamScore[0];
+          const blue = document.createElement("span");
+          blue.className = "team-blue";
+          blue.textContent = "Blue " + world.teamScore[1];
+          head.append(red, document.createTextNode("  "), blue);
+        } else {
+          head.textContent = "On the paper";
+        }
         board.appendChild(head);
-        let playerListed = false;
+        const shown = new Set();
         for (let i = 0; i < top; i++) {
           board.appendChild(rowFor(parts[i], i + 1));
-          if (parts[i].isPlayer) playerListed = true;
+          shown.add(parts[i]);
         }
-        if (!playerListed) {
-          const you = parts.find((t) => t.isPlayer);
-          if (you) board.appendChild(rowFor(you, parts.indexOf(you) + 1));
+        for (let i = 0; i < pinned.length; i++) {
+          if (shown.has(pinned[i])) continue;
+          board.appendChild(rowFor(pinned[i], parts.indexOf(pinned[i]) + 1));
         }
       }
     },

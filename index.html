@@ -8,6 +8,8 @@
   <title>Tank World</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="src/style.css">
+  <link rel="modulepreload" href="src/net/session.js">
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm">
 </head>
 <body>
   <canvas id="view" aria-hidden="true"></canvas>
@@ -25,9 +27,17 @@
       <form id="play-form">
         <label for="nick">Your name</label>
         <input id="nick" name="nick" maxlength="14" autocomplete="nickname" enterkeyhint="done" placeholder="Wanderer">
+        <div class="link" role="radiogroup" aria-label="Connection">
+          <button type="button" id="link-solo" class="on" aria-pressed="true">Solo</button>
+          <button type="button" id="link-online" aria-pressed="false">Online</button>
+        </div>
+        <div class="mode" role="radiogroup" aria-label="Mode">
+          <button type="button" id="mode-ffa" aria-pressed="true">Individual</button>
+          <button type="button" id="mode-team" aria-pressed="false">Team</button>
+        </div>
+        <p id="mode-note">Free-for-all. Every hull for itself.</p>
         <div class="actions">
           <button type="submit" class="stamp rust" id="roll">Roll out</button>
-          <button type="button" class="stamp" id="teams">Two inks</button>
         </div>
       </form>
       <p id="best" class="best"></p>
@@ -53,7 +63,8 @@
 
     <ol id="board"></ol>
 
-    <div id="upgrades" hidden>
+    <div id="upgrades">
+      <p id="scrap-hint" class="ticket-hint">Each level hands you one scrap. Keys 1–8 spend it.</p>
       <div id="stat-row"></div>
     </div>
 
@@ -72,6 +83,31 @@
     <div id="choice" hidden>
       <p class="choice-kicker">The hull can change. Pick one.</p>
       <div id="choice-cards"></div>
+    </div>
+  </div>
+
+  <div id="join" class="sheet-wrap" hidden>
+    <div class="sheet" role="dialog" aria-labelledby="join-title">
+      <p class="eyebrow">the wire</p>
+      <h2 id="join-title">Finding a room…</h2>
+      <p id="join-copy" class="sheet-copy">The paper is already down.</p>
+      <div class="bar" aria-hidden="true"><div id="join-fill"></div></div>
+      <div class="actions">
+        <button type="button" class="stamp" id="join-cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="lobby" class="sheet-wrap" hidden>
+    <div class="sheet" role="dialog" aria-labelledby="lobby-title">
+      <p class="eyebrow">the list</p>
+      <h2 id="lobby-title">Waiting</h2>
+      <p id="lobby-timer" class="sheet-copy"></p>
+      <ul id="lobby-list"></ul>
+      <div class="actions">
+        <button type="button" class="stamp rust" id="start-now">Start now</button>
+        <button type="button" class="stamp" id="lobby-leave">Back</button>
+      </div>
     </div>
   </div>
 
@@ -96,7 +132,7 @@
         <div><dt>Score</dt><dd id="over-score">0</dd></div>
         <div><dt>Level</dt><dd id="over-level">1</dd></div>
         <div><dt>Hull</dt><dd id="over-hull">Scuff</dd></div>
-        <div><dt>Time</dt><dd id="over-time">0:00</dd></div>
+        <div><dt>Survived</dt><dd id="over-time">0:00</dd></div>
         <div><dt>Best</dt><dd id="over-best">0</dd></div>
       </dl>
       <div class="actions">
@@ -106,7 +142,7 @@
     </div>
   </div>
 
-  <p id="turn-hint">The page reads better sideways. It still runs this way.</p>
+  <p id="turn-hint">Sideways reads better. It still runs this way.</p>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

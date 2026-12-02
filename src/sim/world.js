@@ -1,7 +1,8 @@
 /**
  * Tank World simulation.
  * No DOM, no audio, no rendering. Input arrives as a command object.
- * A later multiplayer layer can feed the same commands from a peer.
+ * Fixed tick, seeded RNG, and snapshot.js so a later host can run this
+ * (including bots) and broadcast state. No networking lives here.
  */
 
 import { CLASSES } from "./classes.js";
@@ -35,7 +36,7 @@ const MAX_DRONES = 32;
 const MAX_TRAPS = 80;
 const MAX_EVENTS = 240;
 
-const START_LEVELS = [1, 2, 4, 5, 7, 8, 9, 11, 12, 13, 14, 16];
+const START_LEVELS = [1, 1, 2, 2, 3, 3, 4, 5, 6, 7, 4, 8];
 const PERSONAS = [
   "grazer",
   "poacher",
@@ -72,6 +73,7 @@ function makeTank(index) {
     alive: false,
     isPlayer: index === 0,
     isBot: index !== 0,
+    sessionId: "",
     scripted: false,
     team: 0,
     name: "",
@@ -133,6 +135,9 @@ function makeTank(index) {
     aimJitter: 0.1,
     fleeAt: 0.35,
     invuln: 0,
+    holdFire: 0,
+    roused: -1,
+    clips: 0,
     chooseIn: 0,
     deadTimer: 0,
   };
@@ -244,6 +249,10 @@ export function createWorld(opts) {
     deathLevel: 1,
     deathClass: "scuff",
     deathTime: 0,
+    teamScore: [0, 0],
+    online: false,
+    localSid: "",
+    inbox: null,
     tankN: MAX_TANKS,
     shapeN: 0,
     tanks: [],
@@ -281,41 +290,49 @@ export function createWorld(opts) {
     name: options.name || "Wanderer",
     level: 1,
     team: 0,
-    paint: 0,
+    paint: options.mode === "teams" ? 6 : 0,
     persona: "grazer",
     auto: false,
     player: true,
   });
-  findSpot(world, 90, true);
+  findQuietSpot(world, world.mode === "teams" ? 80 : 90, 0);
   player.x = world.spotX;
   player.y = world.spotY;
   player.aimX = player.x + 180;
   player.aimY = player.y;
   player.alive = true;
-  player.invuln = 3.2;
+  player.invuln = 9.5;
+  player.roused = -1;
+  world.online = !!options.online;
+  world.localSid = options.sessionId || "";
+  if (world.online) {
+    player.sessionId = world.localSid;
+    player.isBot = false;
+    player.isPlayer = true;
+  }
 
   for (let i = 0; i < BOT_COUNT; i++) {
     const bot = world.tanks[i + 1];
-    const team = world.mode === "teams" ? (i < BOT_COUNT / 2 ? 0 : 1) : i + 1;
+    const team = world.mode === "teams" ? (i % 2 === 0 ? 1 : 0) : i + 1;
     bootTank(world, bot, {
       name: BOT_NAMES[i % BOT_NAMES.length],
       level: START_LEVELS[i],
       team,
-      paint: world.mode === "teams" ? (team === 0 ? 0 : 1) : (i % 5) + 1,
+      paint: world.mode === "teams" ? (team === 0 ? 6 : 7) : (i % 5) + 1,
       persona: PERSONAS[i],
       auto: true,
       player: false,
     });
-    if (i < 5) {
-      const ang = world.rand() * Math.PI * 2;
-      const dist = 640 + world.rand() * 360;
-      world.spotX = clamp(player.x + Math.cos(ang) * dist, 180, ARENA - 180);
-      world.spotY = clamp(player.y + Math.sin(ang) * dist, 180, ARENA - 180);
-    } else {
-      findSpot(world, 180);
+    const far = world.mode === "teams" ? (team === player.team ? 340 : 980) : 1480;
+    if (!findQuietSpot(world, far, team)) {
+      if (world.mode === "teams") findHalfSpot(world, team, 140);
+      else findSpot(world, 160);
     }
     bot.x = world.spotX;
     bot.y = world.spotY;
+    separateFromPlayer(world, bot, far);
+    bot.holdFire = 2.4;
+    bot.roused = -1;
     bot.wanderX = bot.x;
     bot.wanderY = bot.y;
     bot.turret = world.rand() * Math.PI * 2;
@@ -323,6 +340,7 @@ export function createWorld(opts) {
     bot.alive = true;
     bot.think = world.rand() * 0.4;
   }
+  if (world.online) markBots(world);
   return world;
 }
 
@@ -353,6 +371,9 @@ function bootTank(world, tank, spec) {
   tank.stat.fill(0);
   tank.scripted = false;
   tank.deadTimer = 0;
+  tank.holdFire = spec.auto ? 2.4 : 0;
+  tank.roused = -1;
+  tank.clips = 0;
   tank.mode = "wander";
   tank.targetKind = "";
   if (spec.auto && spec.level > 1) {
@@ -511,9 +532,11 @@ function credit(world, killer, xp, x, y, killedTank) {
   const t = world.tanks[killer];
   if (!t || !t.alive) return;
   t.score += xp;
+  if (world.mode === "teams") world.teamScore[t.team] += xp;
   if (killedTank) t.kills += 1;
   pushEvent(world, EV_XP, x, y, t.index, xp);
-  grantXp(world, t, xp);
+  const gain = t.isBot ? Math.max(1, Math.round(xp * 0.36)) : xp;
+  grantXp(world, t, gain);
 }
 
 function spotOk(world, x, y, clearance) {
@@ -531,10 +554,70 @@ function spotOk(world, x, y, clearance) {
     if (!s.alive) continue;
     const dx = s.x - x;
     const dy = s.y - y;
-    const need = clearance * 0.45 + s.r;
-    if (dx * dx + dy * dy < need * need && dx * dx + dy * dy < c2) return false;
+    const touch = s.r + 28;
+    if (dx * dx + dy * dy < touch * touch) return false;
   }
   return true;
+}
+
+function findQuietSpot(world, minDist, team) {
+  const mid = ARENA / 2;
+  for (let i = 0; i < 48; i++) {
+    let x;
+    const y = 220 + world.rand() * (ARENA - 440);
+    if (world.mode === "teams") {
+      x = team === 0 ? 180 + world.rand() * (mid - 380) : mid + 200 + world.rand() * (mid - 380);
+    } else {
+      x = 180 + world.rand() * (ARENA - 360);
+    }
+    if (spotOk(world, x, y, minDist)) {
+      world.spotX = x;
+      world.spotY = y;
+      return true;
+    }
+  }
+  return false;
+}
+
+function findHalfSpot(world, team, clearance) {
+  const mid = ARENA / 2;
+  for (let i = 0; i < 28; i++) {
+    const x = team === 0 ? 200 + world.rand() * (mid - 420) : mid + 220 + world.rand() * (mid - 420);
+    const y = 200 + world.rand() * (ARENA - 400);
+    if (spotOk(world, x, y, clearance)) {
+      world.spotX = x;
+      world.spotY = y;
+      return;
+    }
+  }
+  world.spotX = team === 0 ? mid * 0.42 : mid * 1.58;
+  world.spotY = ARENA / 2;
+}
+
+function separateFromPlayer(world, tank, minDist) {
+  const p = world.tanks[0];
+  let bestX = tank.x;
+  let bestY = tank.y;
+  let bestD = Math.hypot(tank.x - p.x, tank.y - p.y);
+  if (bestD >= minDist) return;
+  for (let k = 0; k < 20; k++) {
+    const a = (k / 20) * Math.PI * 2 + tank.index;
+    let x = clamp(p.x + Math.cos(a) * minDist, 180, ARENA - 180);
+    let y = clamp(p.y + Math.sin(a) * minDist, 180, ARENA - 180);
+    if (world.mode === "teams") {
+      const mid = ARENA / 2;
+      if (tank.team === 0) x = Math.min(x, mid - 80);
+      else x = Math.max(x, mid + 80);
+    }
+    const d = Math.hypot(x - p.x, y - p.y);
+    if (d > bestD) {
+      bestD = d;
+      bestX = x;
+      bestY = y;
+    }
+  }
+  tank.x = bestX;
+  tank.y = bestY;
 }
 
 function findSpot(world, clearance, centered) {
@@ -671,6 +754,19 @@ function killTank(world, tank, killer, shapeType) {
 
 function hurtTank(world, tank, amount, killer, shapeType) {
   if (!tank.alive || tank.invuln > 0 || amount <= 0) return;
+  if (killer >= 0 && tank.isBot) {
+    const src = world.tanks[killer];
+    if (src && !src.isBot) {
+      const dx = src.x - tank.x;
+      const dy = src.y - tank.y;
+      const d2 = dx * dx + dy * dy;
+      if (world.time >= 90 || d2 < 300 * 300) tank.roused = killer;
+      else if (d2 < 520 * 520) {
+        tank.clips += 1;
+        if (tank.clips >= 3) tank.roused = killer;
+      }
+    }
+  }
   tank.hp -= amount;
   pushEvent(world, EV_HURT, tank.x, tank.y, tank.index, amount);
   if (tank.hp <= 0) killTank(world, tank, killer, shapeType || 0);
@@ -1026,6 +1122,7 @@ function trapTouch(world, tank, dt) {
 }
 
 function integrateTank(world, tank, dt) {
+  if (tank.isPlayer && tank.wantFire && tank.invuln > 0) tank.invuln = 0;
   const slow = trapTouch(world, tank, dt);
   if (!tank.alive) return;
   const spd = tank.move * slow;
@@ -1200,7 +1297,7 @@ function tickTraps(world, dt) {
 }
 
 function respawnBot(world, tank) {
-  const keep = Math.max(1, Math.floor(tank.level * 0.55));
+  const keep = Math.max(1, Math.min(5, Math.floor(tank.level * 0.28)));
   const name = tank.name;
   const team = tank.team;
   const paint = tank.paint;
@@ -1214,11 +1311,15 @@ function respawnBot(world, tank) {
     auto: true,
     player: false,
   });
-  findSpot(world, 200);
+  if (world.mode === "teams") findHalfSpot(world, team, 120);
+  else findSpot(world, 200);
   tank.x = world.spotX;
   tank.y = world.spotY;
   tank.alive = true;
   tank.invuln = 1.3;
+  tank.holdFire = 2.2;
+  tank.roused = -1;
+  tank.clips = 0;
   tank.think = 0.2;
 }
 
@@ -1245,7 +1346,10 @@ function respawnPlayer(world) {
   tank.hp = tank.maxHp;
   resetCds(tank);
   releaseDrones(world, tank);
-  findSpot(world, 280);
+  if (!findQuietSpot(world, world.mode === "teams" ? 520 : 1100, tank.team)) {
+    if (world.mode === "teams") findHalfSpot(world, tank.team, 160);
+    else findSpot(world, 280, true);
+  }
   tank.x = world.spotX;
   tank.y = world.spotY;
   tank.aimX = tank.x + 160;
@@ -1253,7 +1357,9 @@ function respawnPlayer(world) {
   tank.turret = 0;
   tank.body = 0;
   tank.alive = true;
-  tank.invuln = 2.3;
+  tank.invuln = 9.5;
+  tank.roused = -1;
+  tank.clips = 0;
   tank.gen += 1;
   tank.name = name;
   world.playerDead = false;
@@ -1293,8 +1399,178 @@ function applyDesires(world, tank) {
   }
 }
 
+function commandFor(world, tank, localCmd) {
+  if (!world.online) return tank.isPlayer ? localCmd : null;
+  if (!tank.sessionId) return null;
+  if (tank.sessionId === world.localSid) return localCmd;
+  return (world.inbox && world.inbox[tank.sessionId]) || null;
+}
+
+function markBots(world) {
+  for (let i = 0; i < world.tankN; i++) {
+    const t = world.tanks[i];
+    if (!t.isBot) continue;
+    if (t.name.indexOf("[BOT]") < 0) t.name = t.name + " [BOT]";
+  }
+}
+
+export function armOnline(world, sid) {
+  world.online = true;
+  world.localSid = sid;
+  const me = world.tanks[0];
+  me.sessionId = sid;
+  me.isPlayer = true;
+  me.isBot = false;
+  markBots(world);
+}
+
+export function localTank(world) {
+  if (!world) return null;
+  if (world.online && world.localSid) {
+    for (let i = 0; i < world.tankN; i++) {
+      if (world.tanks[i].sessionId === world.localSid) return world.tanks[i];
+    }
+  }
+  return world.tanks[0];
+}
+
+function humanTeam(world) {
+  let red = 0;
+  let blue = 0;
+  for (let i = 0; i < world.tankN; i++) {
+    const t = world.tanks[i];
+    if (!t.sessionId) continue;
+    if (t.team === 0) red++;
+    else blue++;
+  }
+  return red <= blue ? 0 : 1;
+}
+
+export function claimSlot(world, sessionId, name) {
+  if (!sessionId) return -1;
+  for (let i = 0; i < world.tankN; i++) {
+    if (world.tanks[i].sessionId === sessionId) return i;
+  }
+  let best = null;
+  for (let i = 0; i < world.tankN; i++) {
+    const t = world.tanks[i];
+    if (t.sessionId) continue;
+    if (!best || t.level < best.level) best = t;
+  }
+  if (!best) return -1;
+  const team = world.mode === "teams" ? humanTeam(world) : best.index + 1;
+  best.sessionId = sessionId;
+  best.isBot = false;
+  best.isPlayer = sessionId === world.localSid;
+  best.name = name || "Wanderer";
+  best.team = team;
+  best.paint = world.mode === "teams" ? (team === 0 ? 6 : 7) : best.isPlayer ? 0 : (best.index % 5) + 1;
+  if (world.mode === "teams") findHalfSpot(world, team, 80);
+  else findSpot(world, 140, true);
+  best.x = world.spotX;
+  best.y = world.spotY;
+  best.vx = 0;
+  best.vy = 0;
+  best.alive = true;
+  best.hp = best.maxHp;
+  best.invuln = 2.5;
+  best.gen += 1;
+  return best.index;
+}
+
+export function releaseSlot(world, sessionId) {
+  for (let i = 0; i < world.tankN; i++) {
+    const t = world.tanks[i];
+    if (t.sessionId !== sessionId) continue;
+    t.sessionId = "";
+    t.isBot = true;
+    t.isPlayer = false;
+    const base = BOT_NAMES[i % BOT_NAMES.length];
+    t.name = world.online ? base + " [BOT]" : base;
+    t.persona = PERSONAS[i % PERSONAS.length];
+    const keep = Math.max(1, Math.min(4, t.level));
+    bootTank(world, t, {
+      name: t.name,
+      level: keep,
+      team: world.mode === "teams" ? t.team : i + 1,
+      paint: world.mode === "teams" ? t.paint : (i % 5) + 1,
+      persona: t.persona,
+      auto: true,
+      player: false,
+    });
+    if (world.mode === "teams") findHalfSpot(world, t.team, 120);
+    else findSpot(world, 180);
+    t.x = world.spotX;
+    t.y = world.spotY;
+    t.alive = true;
+    t.invuln = 1.2;
+    if (world.online && t.name.indexOf("[BOT]") < 0) t.name += " [BOT]";
+    return;
+  }
+}
+
+function respawnHuman(world, tank) {
+  const sid = tank.sessionId;
+  const name = tank.name;
+  const team = tank.team;
+  const paint = tank.paint;
+  const local = tank.isPlayer;
+  const keep = Math.max(1, Math.floor(tank.level * 0.4));
+  tank.level = keep;
+  tank.xp = 0;
+  tank.xpNext = xpToNext(keep);
+  tank.points = keep - 1;
+  tank.score = 0;
+  tank.kills = 0;
+  tank.classId = "scuff";
+  tank.classTier = 0;
+  tank.choosing = 0;
+  tank.desiredClass = "";
+  tank.desiredStat = -1;
+  tank.stat.fill(0);
+  tank.vx = 0;
+  tank.vy = 0;
+  tank.recoil = 0;
+  recompute(tank);
+  tank.hp = tank.maxHp;
+  resetCds(tank);
+  releaseDrones(world, tank);
+  if (world.mode === "teams") findHalfSpot(world, team, 100);
+  else findSpot(world, 200, true);
+  tank.x = world.spotX;
+  tank.y = world.spotY;
+  tank.aimX = tank.x + 160;
+  tank.aimY = tank.y;
+  tank.alive = true;
+  tank.invuln = 9.5;
+  tank.roused = -1;
+  tank.clips = 0;
+  tank.gen += 1;
+  tank.sessionId = sid;
+  tank.name = name;
+  tank.team = team;
+  tank.paint = paint;
+  tank.isBot = false;
+  tank.isPlayer = local;
+  if (local) {
+    world.playerDead = false;
+    world.time = 0;
+    world.killerName = "";
+  }
+  considerChoice(tank);
+}
+
 export function step(world, dt, cmd) {
-  if (cmd && cmd.respawn && world.playerDead) respawnPlayer(world);
+  if (world.online) {
+    for (let i = 0; i < world.tankN; i++) {
+      const tank = world.tanks[i];
+      if (!tank.sessionId) continue;
+      const c = commandFor(world, tank, cmd);
+      if (c && c.respawn && !tank.alive) respawnHuman(world, tank);
+    }
+  } else if (cmd && cmd.respawn && world.playerDead) {
+    respawnPlayer(world);
+  }
 
   for (let i = 0; i < world.shapeN; i++) {
     const s = world.shapes[i];
@@ -1303,15 +1579,19 @@ export function step(world, dt, cmd) {
     if (s.respawn <= 0) placeShape(world, s);
   }
 
-  for (let i = 1; i < world.tankN; i++) {
+  for (let i = 0; i < world.tankN; i++) {
     const bot = world.tanks[i];
-    if (bot.alive) continue;
+    if (!bot.isBot || bot.alive) continue;
     bot.deadTimer -= dt;
     if (bot.deadTimer <= 0) respawnBot(world, bot);
   }
 
-  const player = world.tanks[0];
-  if (player.alive && cmd) applyPlayer(world, player, cmd);
+  for (let i = 0; i < world.tankN; i++) {
+    const tank = world.tanks[i];
+    if (!tank.alive || tank.isBot) continue;
+    const c = commandFor(world, tank, cmd);
+    if (c) applyPlayer(world, tank, c);
+  }
 
   for (let i = 0; i < world.tankN; i++) {
     const tank = world.tanks[i];
@@ -1344,11 +1624,19 @@ export function step(world, dt, cmd) {
 
   ramPass(world, dt);
 
-  if (player.alive) world.time += dt;
   if (cmd) {
     cmd.upgrade = -1;
     cmd.classKey = -1;
     cmd.respawn = false;
+  }
+  if (world.inbox) {
+    const keys = Object.keys(world.inbox);
+    for (let i = 0; i < keys.length; i++) {
+      const box = world.inbox[keys[i]];
+      box.upgrade = -1;
+      box.classKey = -1;
+      box.respawn = false;
+    }
   }
 }
 
