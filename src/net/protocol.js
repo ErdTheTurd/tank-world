@@ -26,7 +26,10 @@ export function buildSnap(world, hostSid, tick, full) {
       t.sessionId || "",
       t.classId || "scuff",
     ];
-    if (full) row.push(t.name || "");
+    if (full) {
+      row.push(t.kills | 0);
+      row.push(t.name || "");
+    }
     tanks.push(row);
   }
   const shapes = [];
@@ -60,7 +63,6 @@ export function buildSnap(world, hostSid, tick, full) {
 }
 
 export function applySnap(world, msg) {
-  const named = !!(msg.tanks[0] && msg.tanks[0].length > 17);
   const seen = new Set();
   for (let n = 0; n < msg.tanks.length; n++) {
     const r = msg.tanks[n];
@@ -83,7 +85,12 @@ export function applySnap(world, msg) {
     t.isBot = r[14] === 1;
     t.sessionId = r[15] || "";
     t.classId = r[16] || "scuff";
-    if (named && r[17]) t.name = r[17];
+    if (r.length >= 19) {
+      t.kills = r[17] | 0;
+      if (r[18]) t.name = r[18];
+    } else if (r.length === 18 && r[17]) {
+      t.name = r[17];
+    }
     t.isPlayer = !!(world.localSid && t.sessionId === world.localSid);
     if (!t._hasPose) {
       t.x = t.ax;
