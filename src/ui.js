@@ -1,0 +1,382 @@
+/** DOM screens. Text only ever goes through textContent. */
+
+import { CLASSES } from "./sim/classes.js";
+import { STATS, STAT_CAP, EV_CLASS, EV_DIE, EV_LEVEL } from "./sim/constants.js";
+import { PAINTS, drawBarrel, drawTreads, drawTurret, getHull, hullBox } from "./render/art.js";
+
+function readStore(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function writeStore(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* private mode */
+  }
+}
+
+export function cleanName(raw) {
+  const t = String(raw || "")
+    .replace(/[\u0000-\u001f<>]/g, "")
+    .trim()
+    .slice(0, 14);
+  return t || "Wanderer";
+}
+
+function clock(t) {
+  const s = Math.max(0, Math.floor(t));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+
+function paintCard(canvas, classId) {
+  const ctx = canvas.getContext("2d");
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = canvas.clientWidth || 200;
+  const h = canvas.clientHeight || 96;
+  canvas.width = Math.max(1, Math.round(w * dpr));
+  canvas.height = Math.max(1, Math.round(h * dpr));
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const cls = CLASSES[classId];
+  const box = hullBox(cls.hull);
+  let longest = 24;
+  for (let i = 0; i < cls.barrels.length; i++) longest = Math.max(longest, cls.barrels[i].length);
+  const sc = Math.min((w * 0.7) / (box.rx + longest), (h * 0.82) / (box.ry * 2 + 18));
+  ctx.translate(w * 0.32, h * 0.58);
+  ctx.scale(sc, sc);
+  drawTreads(ctx, box.rx, box.ry, 12);
+  const hull = getHull(classId, 0, 1);
+  ctx.drawImage(hull.canvas, -hull.lw / 2, -hull.lh / 2, hull.lw, hull.lh);
+  drawTurret(ctx, PAINTS[0], 2, 0);
+  for (let i = 0; i < cls.barrels.length; i++) drawBarrel(ctx, cls.barrels[i], 0);
+}
+
+export function createUi(handlers) {
+  const $ = (id) => document.getElementById(id);
+  const title = $("title");
+  const hud = $("hud");
+  const pause = $("pause-screen");
+  const over = $("over");
+  const choice = $("choice");
+  const cards = $("choice-cards");
+  const nick = $("nick");
+  const best = $("best");
+  const scrap = $("scrap");
+  const upgrades = $("upgrades");
+  const row = $("stat-row");
+  const lvl = $("lvl");
+  const clsName = $("cls-name");
+  const score = $("score");
+  const xpFill = $("xp-fill");
+  const board = $("board");
+  const banner = $("banner");
+  const bannerKicker = $("banner-kicker");
+  const bannerMain = $("banner-main");
+  const autoBtn = $("auto");
+  const soundBtn = $("sound");
+  const toast = $("toast");
+  const overBy = $("over-by");
+  const overScore = $("over-score");
+  const overLevel = $("over-level");
+  const overHull = $("over-hull");
+  const overTime = $("over-time");
+  const overBest = $("over-best");
+
+  nick.value = readStore("tankworld-name") || "";
+  let bestScore = Number(readStore("tankworld-best") || 0) || 0;
+  best.textContent = bestScore ? "Best scratch  " + bestScore : "No scratch yet";
+
+  let soundOn = readStore("tankworld-sound") !== "0";
+  const statButtons = [];
+  for (let i = 0; i < STATS.length; i++) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "stat";
+    b.dataset.i = String(i);
+    const k = document.createElement("span");
+    k.className = "key";
+    k.textContent = String(i + 1);
+    const nm = document.createElement("span");
+    nm.className = "nm";
+    nm.textContent = STATS[i].name;
+    const pips = document.createElement("span");
+    pips.className = "pips";
+    for (let p = 0; p < STAT_CAP; p++) {
+      const pip = document.createElement("i");
+      pips.appendChild(pip);
+    }
+    const hint = document.createElement("span");
+    hint.className = "hint";
+    hint.textContent = STATS[i].hint;
+    b.append(k, nm, pips, hint);
+    b.addEventListener("click", () => handlers.upgrade(i));
+    row.appendChild(b);
+    statButtons.push(b);
+  }
+
+  $("play-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = cleanName(nick.value);
+    nick.value = name === "Wanderer" && !nick.value.trim() ? "" : nick.value;
+    writeStore("tankworld-name", name);
+    handlers.start("ffa", name);
+  });
+  $("teams").addEventListener("click", () => {
+    const name = cleanName(nick.value);
+    writeStore("tankworld-name", name);
+    handlers.start("teams", name);
+  });
+  $("pause").addEventListener("click", () => handlers.pause());
+  $("resume").addEventListener("click", () => handlers.resume());
+  $("quit").addEventListener("click", () => handlers.menu());
+  $("again").addEventListener("click", () => handlers.respawn());
+  $("menu").addEventListener("click", () => handlers.menu());
+  autoBtn.addEventListener("click", () => handlers.toggleAuto());
+  soundBtn.addEventListener("click", () => {
+    soundOn = !soundOn;
+    writeStore("tankworld-sound", soundOn ? "1" : "0");
+    handlers.sound(soundOn);
+    paintSound();
+  });
+
+  function paintSound() {
+    soundBtn.textContent = soundOn ? "Sound on" : "Sound off";
+    soundBtn.setAttribute("aria-pressed", soundOn ? "true" : "false");
+  }
+  paintSound();
+
+  let shownChoice = "";
+  let boardSig = "";
+  let bannerT = 0;
+  let toastT = 0;
+  let sawDead = false;
+  let lastLevel = 1;
+  let lastClass = "";
+  let lastScore = "0";
+  let lastFrac = -1;
+
+  function setBanner(kicker, main) {
+    bannerKicker.textContent = kicker;
+    bannerMain.textContent = main;
+    banner.hidden = false;
+    bannerT = 1.7;
+  }
+
+  function showDeath(world) {
+    const t = world.tanks[0];
+    const sc = world.deathScore;
+    if (sc > bestScore) {
+      bestScore = sc;
+      writeStore("tankworld-best", String(bestScore));
+      best.textContent = "Best scratch  " + bestScore;
+    }
+    overBy.textContent =
+      world.killerKind === "tank"
+        ? "Last thing in the way: " + world.killerName + "."
+        : world.killerKind === "shape"
+          ? "You leaned on a " + world.killerName.toLowerCase() + "."
+          : "The paper took you back.";
+    overScore.textContent = String(sc);
+    overLevel.textContent = String(world.deathLevel);
+    overHull.textContent = CLASSES[world.deathClass].name;
+    overTime.textContent = clock(world.deathTime);
+    overBest.textContent = String(bestScore);
+    over.hidden = false;
+  }
+
+  return {
+    soundOn() {
+      return soundOn;
+    },
+    name() {
+      return cleanName(nick.value);
+    },
+    setPhase(phase) {
+      document.body.classList.toggle("playing", phase === "play");
+      document.body.classList.toggle("paused", phase === "pause");
+      title.hidden = phase !== "title";
+      hud.hidden = phase === "title";
+      pause.hidden = phase !== "pause";
+      if (phase !== "play") {
+        choice.hidden = true;
+      }
+      if (phase === "title" || phase === "pause") over.hidden = true;
+    },
+    setAuto(on) {
+      autoBtn.classList.toggle("on", on);
+      autoBtn.textContent = on ? "Auto on" : "Auto";
+      autoBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    },
+    setTouch(on) {
+      document.body.classList.toggle("touch", on);
+    },
+    sync(world, dt) {
+      const player = world.tanks[0];
+      if (bannerT > 0) {
+        bannerT -= dt;
+        if (bannerT <= 0) banner.hidden = true;
+      }
+      if (toastT > 0) {
+        toastT -= dt;
+        if (toastT <= 0) toast.hidden = true;
+      }
+
+      for (let i = 0; i < world.evN; i++) {
+        const e = world.events[i];
+        if (e.type === EV_LEVEL && e.a === 0) setBanner("level", String(e.b));
+        if (e.type === EV_CLASS && e.a === 0) {
+          const id = player.classId;
+          setBanner("new hull", CLASSES[id] ? CLASSES[id].name : "");
+        }
+        if (e.type === EV_DIE && e.b === 0 && e.a > 0) {
+          const victim = world.tanks[e.a];
+          if (victim) {
+            toast.textContent = victim.name + " scattered";
+            toast.hidden = false;
+            toastT = 1.5;
+          }
+        }
+      }
+
+      document.body.classList.toggle("dead", !!world.playerDead);
+      if (world.playerDead) {
+        if (!sawDead) {
+          sawDead = true;
+          choice.hidden = true;
+          banner.hidden = true;
+          bannerT = 0;
+          showDeath(world);
+        }
+        upgrades.hidden = true;
+      } else {
+        sawDead = false;
+        over.hidden = true;
+      }
+
+      if (!player.alive) return;
+
+      if (player.level !== lastLevel) {
+        lastLevel = player.level;
+        lvl.textContent = String(player.level);
+      }
+      if (player.classId !== lastClass) {
+        lastClass = player.classId;
+        clsName.textContent = CLASSES[player.classId].name;
+      }
+      const scoreText = String(player.score);
+      if (scoreText !== lastScore) {
+        lastScore = scoreText;
+        score.textContent = scoreText;
+      }
+      const frac = player.level >= 45 ? 1 : player.xp / player.xpNext;
+      const pct = Math.round(Math.max(0, Math.min(1, frac)) * 100);
+      if (pct !== lastFrac) {
+        lastFrac = pct;
+        xpFill.style.width = pct + "%";
+      }
+
+      scrap.textContent = player.points === 1 ? "1 scrap" : player.points + " scrap";
+      scrap.classList.toggle("hot", player.points > 0);
+      upgrades.hidden = player.points <= 0;
+      for (let i = 0; i < statButtons.length; i++) {
+        const b = statButtons[i];
+        const have = player.stat[i];
+        if (b.dataset.v !== String(have)) {
+          b.dataset.v = String(have);
+          const pips = b.querySelectorAll("i");
+          for (let p = 0; p < pips.length; p++) pips[p].classList.toggle("on", p < have);
+        }
+        b.disabled = player.points <= 0 || have >= STAT_CAP;
+      }
+
+      const opts = player.choosing ? CLASSES[player.classId].next : null;
+      const sig = opts ? opts.join(",") : "";
+      if (sig !== shownChoice) {
+        shownChoice = sig;
+        cards.replaceChildren();
+        if (!opts) {
+          choice.hidden = true;
+        } else {
+          choice.hidden = false;
+          const keys = ["Z", "X", "C"];
+          for (let i = 0; i < opts.length; i++) {
+            const id = opts[i];
+            const cls = CLASSES[id];
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "card";
+            const fig = document.createElement("canvas");
+            fig.className = "fig";
+            fig.width = 180;
+            fig.height = 110;
+            const key = document.createElement("span");
+            key.className = "card-key";
+            key.textContent = keys[i] || "";
+            const h = document.createElement("span");
+            h.className = "card-name";
+            h.textContent = cls.name;
+            const p = document.createElement("span");
+            p.className = "card-flavor";
+            p.textContent = cls.flavor;
+            btn.append(key, fig, h, p);
+            btn.addEventListener("click", () => handlers.choose(i));
+            cards.appendChild(btn);
+            paintCard(fig, id);
+          }
+        }
+      }
+
+      const cap = window.innerHeight < 560 ? 5 : 8;
+      const parts = [];
+      const tanks = world.tanks;
+      for (let i = 0; i < world.tankN; i++) {
+        const t = tanks[i];
+        if (!t.alive && !(t.isPlayer && world.playerDead)) continue;
+        parts.push(t);
+      }
+      parts.sort((a, b) => b.score - a.score || b.level - a.level);
+      let line = "";
+      const top = Math.min(cap, parts.length);
+      for (let i = 0; i < top; i++) {
+        const t = parts[i];
+        line += (t.isPlayer ? "*" : "") + t.name + ":" + t.score + ":" + t.level + ":" + t.paint + "|";
+      }
+      if (line !== boardSig) {
+        boardSig = line;
+        board.replaceChildren();
+        const head = document.createElement("li");
+        head.className = "head";
+        head.textContent = world.mode === "teams" ? "Two inks" : "On the paper";
+        board.appendChild(head);
+        let playerListed = false;
+        for (let i = 0; i < top; i++) {
+          board.appendChild(rowFor(parts[i], i + 1));
+          if (parts[i].isPlayer) playerListed = true;
+        }
+        if (!playerListed) {
+          const you = parts.find((t) => t.isPlayer);
+          if (you) board.appendChild(rowFor(you, parts.indexOf(you) + 1));
+        }
+      }
+    },
+  };
+}
+
+function rowFor(tank, place) {
+  const li = document.createElement("li");
+  if (tank.isPlayer) li.classList.add("you");
+  const sw = document.createElement("i");
+  sw.className = "swatch p" + tank.paint;
+  const name = document.createElement("span");
+  name.className = "who";
+  name.textContent = place + "  " + tank.name;
+  const meta = document.createElement("span");
+  meta.className = "meta";
+  meta.textContent = tank.level + " · " + tank.score;
+  li.append(sw, name, meta);
+  return li;
+}
