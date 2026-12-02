@@ -33,7 +33,19 @@ const STEP = 1 / 60;
 const params = new URLSearchParams(location.search);
 const wallet = createWallet(createLocalStore());
 const grant = Number(params.get("coins"));
-if (params.has("coins") && Number.isFinite(grant) && grant > 0) wallet.addCoins(Math.floor(grant));
+if (!window.__twCoinsGranted && params.has("coins") && Number.isFinite(grant) && grant > 0) {
+  window.__twCoinsGranted = true;
+  wallet.addCoins(Math.floor(grant));
+}
+if (params.has("coins")) {
+  params.delete("coins");
+  const parts = [];
+  for (const [key, value] of params.entries()) {
+    parts.push(value === "" ? key : key + "=" + encodeURIComponent(value));
+  }
+  const query = parts.join("&");
+  history.replaceState(null, "", location.pathname + (query ? "?" + query : "") + location.hash);
+}
 const remoteLook = new Map();
 const remotePerk = new Map();
 const netReady = import("./net/session.js");

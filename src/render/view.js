@@ -122,9 +122,12 @@ export function eatEvents(world, view) {
       const idx = e.a;
       if (idx >= 3000) view.droneFlash[idx - 3000] = 1;
       else if (idx >= 1000) view.shapeFlash[idx - 1000] = 1;
-      else view.tankFlash[idx] = 1;
+      else view.tankFlash[idx] = player && idx === player.index ? 1.8 : 1;
       burst(view, 1, e.x, e.y, view.reduce ? 2 : 7, 90, 0.32, 3.1, 1);
-      if (player && idx === player.index && !view.reduce) view.shake = Math.min(5, view.shake + 3.1);
+      if (player && idx === player.index) {
+        burst(view, 1, e.x, e.y, view.reduce ? 5 : 8, view.reduce ? 0 : 80, 0.45, 5.5, 0);
+        if (!view.reduce) view.shake = Math.min(5, view.shake + 3.1);
+      }
     } else if (e.type === EV_SHATTER) {
       const n = e.a === 4 ? 22 : e.a === 3 ? 16 : 12;
       burst(view, 2, e.x, e.y, view.reduce ? 4 : n, 120 + e.a * 18, 0.7, 4.2 + e.a, e.a);
@@ -431,11 +434,25 @@ function drawOneTank(ctx, view, tank, time) {
   }
 
   if (flash > 0.08) {
-    ctx.globalAlpha = Math.min(0.5, flash * 0.55);
+    const playerHit = tank.isPlayer;
+    ctx.globalAlpha = playerHit ? (view.reduce ? 0.85 : Math.min(0.85, flash * 0.7)) : Math.min(0.5, flash * 0.55);
     ctx.fillStyle = BONE;
     ctx.beginPath();
-    ctx.arc(0, 0, tank.r * 0.7, 0, Math.PI * 2);
+    ctx.arc(0, 0, tank.r * (playerHit ? 0.92 : 0.7), 0, Math.PI * 2);
     ctx.fill();
+    if (playerHit) {
+      ctx.globalAlpha = view.reduce ? 0.95 : Math.min(0.95, flash);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.2;
+      const n = view.reduce ? 4 : 6;
+      for (let s = 0; s < n; s++) {
+        const a = (s / n) * Math.PI * 2 + 0.4;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * tank.r * 0.35, Math.sin(a) * tank.r * 0.35);
+        ctx.lineTo(Math.cos(a) * tank.r * 1.25, Math.sin(a) * tank.r * 1.25);
+        ctx.stroke();
+      }
+    }
     ctx.globalAlpha = 1;
   }
   ctx.restore();
@@ -749,6 +766,36 @@ function noteDeaths(view, world) {
   }
 }
 
+function drawVignette(ctx, view, world) {
+  const me = localTank(world);
+  if (!me || !me.alive || !(me.maxHp > 0)) return;
+  const frac = me.hp / me.maxHp;
+  if (frac >= 0.5) return;
+  const depth = (0.5 - frac) / 0.5;
+  let alpha = 0.2 + depth * 0.4;
+  if (!view.reduce && frac < 0.22) alpha *= 0.85 + 0.15 * Math.sin(world.time * 3);
+  const ink = frac < 0.22 ? "110, 52, 34" : "36, 28, 21";
+  const edge = Math.min(84, Math.round(Math.min(view.w, view.h) * 0.14));
+  ctx.save();
+  const bands = [
+    [0, 0, view.w, edge, 0, 0, 0, edge],
+    [0, view.h - edge, view.w, edge, 0, view.h - edge, 0, view.h],
+    [0, 0, edge, view.h, 0, 0, edge, 0],
+    [view.w - edge, 0, edge, view.h, view.w - edge, 0, view.w, 0],
+  ];
+  for (let i = 0; i < bands.length; i++) {
+    const b = bands[i];
+    const g = ctx.createLinearGradient(b[4], b[5], b[6], b[7]);
+    const edgeAlpha = i === 1 ? alpha * 0.55 : alpha;
+    const fromEdge = i === 0 || i === 2;
+    g.addColorStop(fromEdge ? 0 : 1, "rgba(" + ink + "," + edgeAlpha + ")");
+    g.addColorStop(fromEdge ? 1 : 0, "rgba(" + ink + ",0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(b[0], b[1], b[2], b[3]);
+  }
+  ctx.restore();
+}
+
 export function drawWorld(ctx, view, world, dt) {
   view.frames++;
   view.fpsT += dt;
@@ -901,6 +948,7 @@ export function drawWorld(ctx, view, world, dt) {
   drawBorder(ctx);
   ctx.restore();
 
+  drawVignette(ctx, view, world);
   drawMinimap(ctx, view, world);
   if (view.showCross && view.mx >= 0) drawCross(ctx, view.mx, view.my);
   if (view.sticks && view.sticks.on) {

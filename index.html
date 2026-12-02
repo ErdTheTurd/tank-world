@@ -53,7 +53,7 @@
   </section>
 
   <div id="hud" hidden>
-    <div id="xp" aria-label="Level">
+    <div id="xp" aria-label="Level and health">
       <div class="xp-top">
         <span id="lvl">1</span>
         <span id="cls-name">Scuff</span>
@@ -61,6 +61,10 @@
         <span id="score">0</span>
       </div>
       <div class="bar" aria-hidden="true"><div id="xp-fill"></div></div>
+      <div id="vitals">
+        <div class="bar hp-bar" id="hp-bar" aria-hidden="true"><div id="hp-fill"></div><i id="hp-tick"></i></div>
+        <span id="hp-read">100 / 100</span>
+      </div>
     </div>
 
     <ol id="board"></ol>
