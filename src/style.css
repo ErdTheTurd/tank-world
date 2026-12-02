@@ -239,11 +239,14 @@ input::placeholder { color: rgba(36, 28, 21, 0.35); }
 #hp-fill.mid { background: #c4893e; }
 #hp-fill.low { background: var(--rust-deep); }
 #hp-read {
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  font-size: 13px;
+  font-family: var(--display);
+  font-variation-settings: "opsz" 36, "SOFT" 0, "WONK" 0, "wght" 650;
+  font-variant-numeric: lining-nums;
+  font-feature-settings: "zero" 0;
+  font-weight: 650;
+  font-size: 15px;
   white-space: nowrap;
-  letter-spacing: 0.02em;
+  letter-spacing: 0;
 }
 #hp-tick {
   position: absolute;
@@ -255,10 +258,12 @@ input::placeholder { color: rgba(36, 28, 21, 0.35); }
   display: none;
 }
 #hp-bar.hit {
-  outline: 1.5px solid var(--ink);
-  outline-offset: 1px;
+  background: var(--rust-deep);
+  outline: 2px solid var(--ink);
+  outline-offset: 0;
 }
-#hp-bar.hit #hp-tick { display: block; }
+#hp-bar.hit #hp-fill { background: var(--ink); }
+#hp-bar.hit #hp-tick { display: block; background: var(--sheet); }
 @media (prefers-reduced-motion: reduce) {
   #hp-fill { transition: none; }
 }

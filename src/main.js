@@ -37,14 +37,30 @@ if (!window.__twCoinsGranted && params.has("coins") && Number.isFinite(grant) &&
   window.__twCoinsGranted = true;
   wallet.addCoins(Math.floor(grant));
 }
-if (params.has("coins")) {
+const hurtRaw = params.get("hurt");
+let hurtTest = false;
+if (!window.__twHurtGranted && params.has("hurt") && (hurtRaw === "" || hurtRaw === "1" || Number(hurtRaw) === 1)) {
+  window.__twHurtGranted = true;
+  hurtTest = true;
+}
+if (params.has("coins") || params.has("hurt")) {
   params.delete("coins");
+  params.delete("hurt");
   const parts = [];
   for (const [key, value] of params.entries()) {
     parts.push(value === "" ? key : key + "=" + encodeURIComponent(value));
   }
   const query = parts.join("&");
   history.replaceState(null, "", location.pathname + (query ? "?" + query : "") + location.hash);
+}
+
+function armHurt(world) {
+  if (!hurtTest || !world) return;
+  world.hurtFrac = 0.25;
+  if (world.hurtArmed) return;
+  world.hurtArmed = true;
+  const me = localTank(world);
+  if (me && me.alive) me.hp = Math.max(1, Math.round(me.maxHp * world.hurtFrac));
 }
 const remoteLook = new Map();
 const remotePerk = new Map();
@@ -56,6 +72,7 @@ function solo(mode, name) {
   view.wasAlive = null;
   world = createWorld({ mode, name, seed: (Math.random() * 0x7fffffff) | 0 });
   notePerk(world, "", wallet.perkCode());
+  armHurt(world);
   wallet.consumeRun();
   view.camX = world.tanks[0].x;
   view.camY = world.tanks[0].y;
@@ -124,6 +141,7 @@ function ensureMatch() {
       }
     }
     notePerk(world, session.sid, wallet.perkCode());
+    armHurt(world);
     wallet.consumeRun();
   }
   acc = 0;

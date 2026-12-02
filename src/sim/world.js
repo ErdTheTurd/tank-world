@@ -223,10 +223,10 @@ function makeTrap() {
 }
 
 function makeEvent() {
-  return { type: 0, x: 0, y: 0, a: 0, b: 0 };
+  return { type: 0, x: 0, y: 0, a: 0, b: 0, nx: 0, ny: 0 };
 }
 
-function pushEvent(world, type, x, y, a, b) {
+function pushEvent(world, type, x, y, a, b, nx, ny) {
   if (world.evN >= MAX_EVENTS) return;
   const e = world.events[world.evN++];
   e.type = type;
@@ -234,6 +234,8 @@ function pushEvent(world, type, x, y, a, b) {
   e.y = y;
   e.a = a;
   e.b = b;
+  e.nx = nx || 0;
+  e.ny = ny || 0;
 }
 
 export function createWorld(opts) {
@@ -830,12 +832,32 @@ function killTank(world, tank, killer, shapeType) {
   }
 }
 
-function hurtTank(world, tank, amount, killer, shapeType) {
+function awayFrom(tank, srcX, srcY, killer, world) {
+  let nx = 0;
+  let ny = 0;
+  if (srcX != null && srcY != null) {
+    nx = tank.x - srcX;
+    ny = tank.y - srcY;
+  } else if (killer >= 0 && world.tanks[killer]) {
+    nx = tank.x - world.tanks[killer].x;
+    ny = tank.y - world.tanks[killer].y;
+  }
+  const mag = Math.hypot(nx, ny);
+  if (mag < 0.001) return { nx: 0, ny: -1 };
+  return { nx: nx / mag, ny: ny / mag };
+}
+
+function hurtTank(world, tank, amount, killer, shapeType, srcX, srcY) {
   if (!tank.alive || tank.invuln > 0 || amount <= 0) return;
+  const away = awayFrom(tank, srcX, srcY, killer, world);
   if (tank.shieldHits > 0) {
     tank.shieldHits = 0;
     tank.invuln = Math.max(tank.invuln, 0.45);
-    pushEvent(world, EV_HURT, tank.x, tank.y, tank.index, 0);
+    if (tank.isPlayer) {
+      tank.vx += away.nx * 28;
+      tank.vy += away.ny * 28;
+    }
+    pushEvent(world, EV_HURT, tank.x, tank.y, tank.index, 0, away.nx, away.ny);
     return;
   }
   if (killer >= 0 && tank.isBot) {
@@ -852,7 +874,15 @@ function hurtTank(world, tank, amount, killer, shapeType) {
     }
   }
   tank.hp -= amount;
-  pushEvent(world, EV_HURT, tank.x, tank.y, tank.index, amount);
+  if (tank.isPlayer) {
+    const kick = Math.min(86, 16 + amount * 2.4);
+    tank.vx += away.nx * kick;
+    tank.vy += away.ny * kick;
+    const shove = Math.min(16, 5 + amount * 0.18);
+    tank.x += away.nx * shove;
+    tank.y += away.ny * shove;
+  }
+  pushEvent(world, EV_HURT, tank.x, tank.y, tank.index, amount, away.nx, away.ny);
   if (tank.hp <= 0) killTank(world, tank, killer, shapeType || 0);
 }
 
@@ -1012,7 +1042,7 @@ function onTankShape(index) {
   a.y -= ny * overlap;
   hurtShape(world, s, a.ram * hitDt * 3.1, a.index);
   if (!a.alive || a.invuln > 0) return;
-  hurtTank(world, a, SHAPE_DEFS[s.type].touch * hitDt, -1, s.type);
+  hurtTank(world, a, SHAPE_DEFS[s.type].touch * hitDt, -1, s.type, s.x, s.y);
 }
 
 function shellHits(world, shell) {
@@ -1027,7 +1057,7 @@ function shellHits(world, shell) {
     if (dx * dx + dy * dy > rr * rr) continue;
     if (shell.stuckKind === 1 && shell.stuckId === t.index && shell.stuckGen === t.gen) return false;
     const resist = 9 + t.ram * 0.2;
-    hurtTank(world, t, shell.dmg, shell.owner, 0);
+    hurtTank(world, t, shell.dmg, shell.owner, 0, shell.x, shell.y);
     shell.hp -= resist;
     t.vx += shell.vx * 0.018;
     t.vy += shell.vy * 0.018;
@@ -1199,7 +1229,7 @@ function trapTouch(world, tank, dt) {
     const rr = trap.r + tank.r * 0.35;
     if (dx * dx + dy * dy > rr * rr) continue;
     if (trap.slow < slow) slow = trap.slow;
-    hurtTank(world, tank, trap.dps * dt, trap.owner, 0);
+    hurtTank(world, tank, trap.dps * dt, trap.owner, 0, trap.x, trap.y);
     if (!tank.alive) break;
   }
   return slow;
@@ -1453,6 +1483,7 @@ function respawnPlayer(world) {
   world.deathReady = false;
   considerChoice(tank);
   raiseStart(tank);
+  if (world.hurtFrac && tank.isPlayer) tank.hp = Math.max(1, Math.round(tank.maxHp * world.hurtFrac));
 }
 
 function applyPlayer(world, tank, cmd) {
@@ -1647,6 +1678,7 @@ function respawnHuman(world, tank) {
   }
   considerChoice(tank);
   raiseStart(tank);
+  if (world.hurtFrac && tank.isPlayer) tank.hp = Math.max(1, Math.round(tank.maxHp * world.hurtFrac));
 }
 
 export function step(world, dt, cmd) {

@@ -374,7 +374,7 @@ export function createUi(handlers, wallet) {
     if (hurt) {
       hpTick.style.left = Math.round(frac * 100) + "%";
       hpBar.classList.add("hit");
-      hpHitUntil = performance.now() + (reduceMq.matches ? 520 : 340);
+      hpHitUntil = performance.now() + (reduceMq.matches ? 220 : 160);
     } else if (hpBar.classList.contains("hit") && performance.now() > hpHitUntil) {
       hpBar.classList.remove("hit");
     }

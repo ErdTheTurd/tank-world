@@ -65,6 +65,7 @@ export function createView() {
     trailN: new Uint8Array(380),
     wasShell: new Uint8Array(380),
     tankFlash: new Float32Array(16),
+    playerFlash: 0,
     shapeFlash: new Float32Array(280),
     droneFlash: new Float32Array(32),
     reduce: false,
@@ -81,7 +82,7 @@ export function createView() {
 }
 
 function spawn(view, kind, x, y, vx, vy, life, r, tint) {
-  if (view.reduce && (view.pCur & 3) !== 0) {
+  if (view.reduce && kind !== 10 && (view.pCur & 3) !== 0) {
     view.pCur = (view.pCur + 1) % PARTS;
     return;
   }
@@ -99,6 +100,18 @@ function spawn(view, kind, x, y, vx, vy, life, r, tint) {
   p.rot = 0;
   p.vr = (kind === 2 || kind === 4 ? 1 : 0.2) * (view.pCur % 2 ? 1 : -1);
   p.tint = tint;
+}
+
+function splatter(view, x, y, nx, ny) {
+  const ang = Math.atan2(ny || -1, nx || 0);
+  const n = view.reduce ? 5 : 12;
+  for (let i = 0; i < n; i++) {
+    const spread = (i / Math.max(1, n - 1) - 0.5) * 1.2;
+    const a = ang + spread;
+    const speed = view.reduce ? 0 : 80 + (i % 5) * 26;
+    const dist = view.reduce ? 8 + (i % 3) * 7 : 0;
+    spawn(view, 9, x + Math.cos(a) * dist, y + Math.sin(a) * dist, Math.cos(a) * speed, Math.sin(a) * speed, view.reduce ? 0.16 : 0.34, 4.2 + (i % 4) * 1.8, i % 2);
+  }
 }
 
 function burst(view, kind, x, y, n, speed, life, r, tint) {
@@ -122,11 +135,15 @@ export function eatEvents(world, view) {
       const idx = e.a;
       if (idx >= 3000) view.droneFlash[idx - 3000] = 1;
       else if (idx >= 1000) view.shapeFlash[idx - 1000] = 1;
-      else view.tankFlash[idx] = player && idx === player.index ? 1.8 : 1;
+      else view.tankFlash[idx] = 1;
       burst(view, 1, e.x, e.y, view.reduce ? 2 : 7, 90, 0.32, 3.1, 1);
       if (player && idx === player.index) {
-        burst(view, 1, e.x, e.y, view.reduce ? 5 : 8, view.reduce ? 0 : 80, 0.45, 5.5, 0);
-        if (!view.reduce) view.shake = Math.min(5, view.shake + 3.1);
+        view.playerFlash = 0.12;
+        const nx = e.nx || 0;
+        const ny = e.ny || -1;
+        splatter(view, e.x, e.y, nx, ny);
+        if (e.b > 0.5) spawn(view, 10, e.x, e.y - 16, nx * 8, (view.reduce ? 0 : -40) + ny * 6, view.reduce ? 0.4 : 0.62, Math.max(1, Math.round(e.b)), 0);
+        if (!view.reduce && e.b > 0) view.shake = Math.min(8, view.shake + Math.min(7.5, 1.4 + e.b * 0.16));
       }
     } else if (e.type === EV_SHATTER) {
       const n = e.a === 4 ? 22 : e.a === 3 ? 16 : 12;
@@ -433,26 +450,22 @@ function drawOneTank(ctx, view, tank, time) {
     ctx.globalAlpha = 1;
   }
 
-  if (flash > 0.08) {
-    const playerHit = tank.isPlayer;
-    ctx.globalAlpha = playerHit ? (view.reduce ? 0.85 : Math.min(0.85, flash * 0.7)) : Math.min(0.5, flash * 0.55);
+  if (tank.isPlayer && view.playerFlash > 0) {
+    ctx.globalAlpha = 0.82;
     ctx.fillStyle = BONE;
     ctx.beginPath();
-    ctx.arc(0, 0, tank.r * (playerHit ? 0.92 : 0.7), 0, Math.PI * 2);
+    ctx.arc(0, 0, tank.r * 0.98, 0, Math.PI * 2);
     ctx.fill();
-    if (playerHit) {
-      ctx.globalAlpha = view.reduce ? 0.95 : Math.min(0.95, flash);
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2.2;
-      const n = view.reduce ? 4 : 6;
-      for (let s = 0; s < n; s++) {
-        const a = (s / n) * Math.PI * 2 + 0.4;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * tank.r * 0.35, Math.sin(a) * tank.r * 0.35);
-        ctx.lineTo(Math.cos(a) * tank.r * 1.25, Math.sin(a) * tank.r * 1.25);
-        ctx.stroke();
-      }
-    }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  } else if (flash > 0.08) {
+    ctx.globalAlpha = Math.min(0.5, flash * 0.55);
+    ctx.fillStyle = BONE;
+    ctx.beginPath();
+    ctx.arc(0, 0, tank.r * 0.7, 0, Math.PI * 2);
+    ctx.fill();
     ctx.globalAlpha = 1;
   }
   ctx.restore();
@@ -467,9 +480,10 @@ function drawOneTank(ctx, view, tank, time) {
   ctx.fillStyle = hp > 0.45 ? paint.fill : hp > 0.22 ? "#c4893e" : RUST;
   ctx.fillRect(tank.x - barW / 2, by, barW * hp, 4);
   ctx.strokeStyle = INK;
-  ctx.lineWidth = flash > 0.08 && !view.reduce ? 2.4 : 1;
+  const punched = tank.isPlayer && view.playerFlash > 0;
+  ctx.lineWidth = punched || (flash > 0.08 && !view.reduce) ? 2.4 : 1;
   ctx.strokeRect(tank.x - barW / 2 + 0.5, by + 0.5, barW, 4);
-  if (flash > 0.08 && !view.reduce) {
+  if ((punched || (flash > 0.08 && !view.reduce))) {
     const tip = tank.x - barW / 2 + barW * hp;
     ctx.beginPath();
     ctx.moveTo(tip, by - 3);
@@ -477,7 +491,7 @@ function drawOneTank(ctx, view, tank, time) {
     ctx.stroke();
   }
   if (view.hpShow && tank.isPlayer && view.hpShow[tank.index] > 0) {
-    ctx.font = '700 11px "Atkinson TW", sans-serif';
+    ctx.font = '650 13px "Fraunces TW", serif';
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillStyle = INK;
@@ -695,6 +709,16 @@ function drawParticles(ctx, view) {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+    } else if (p.kind === 9) {
+      ctx.fillStyle = INK;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, p.r * (1.15 + p.tint * 0.25), p.r * 0.7, 0.35, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (p.kind === 10) {
+      ctx.fillStyle = "#6e3422";
+      ctx.font = '700 16px "Fraunces TW", serif';
+      ctx.textAlign = "center";
+      ctx.fillText("-" + Math.round(p.r), 0, 0);
     } else if (p.kind === 0) {
       ctx.fillStyle = "rgba(70, 58, 44, 0.35)";
       ctx.beginPath();
@@ -770,12 +794,12 @@ function drawVignette(ctx, view, world) {
   const me = localTank(world);
   if (!me || !me.alive || !(me.maxHp > 0)) return;
   const frac = me.hp / me.maxHp;
-  if (frac >= 0.5) return;
-  const depth = (0.5 - frac) / 0.5;
-  let alpha = 0.2 + depth * 0.4;
-  if (!view.reduce && frac < 0.22) alpha *= 0.85 + 0.15 * Math.sin(world.time * 3);
-  const ink = frac < 0.22 ? "110, 52, 34" : "36, 28, 21";
-  const edge = Math.min(84, Math.round(Math.min(view.w, view.h) * 0.14));
+  if (frac >= 0.35) return;
+  const depth = (0.35 - frac) / 0.35;
+  let alpha = 0.32 + depth * 0.58;
+  if (!view.reduce && frac < 0.2) alpha *= 0.72 + 0.28 * Math.sin(world.time * 2.1);
+  const ink = "24, 16, 12";
+  const edge = Math.min(128, Math.round(Math.min(view.w, view.h) * (0.14 + depth * 0.12)));
   ctx.save();
   const bands = [
     [0, 0, view.w, edge, 0, 0, 0, edge],
@@ -810,6 +834,7 @@ export function drawWorld(ctx, view, world, dt) {
   for (let i = 0; i < view.tankFlash.length; i++) {
     if (view.tankFlash[i] > 0) view.tankFlash[i] = Math.max(0, view.tankFlash[i] - dt * 6);
   }
+  if (view.playerFlash > 0) view.playerFlash = Math.max(0, view.playerFlash - dt);
   if (view.hpShow) {
     for (let i = 0; i < view.hpShow.length; i++) {
       if (view.hpShow[i] > 0) view.hpShow[i] = Math.max(0, view.hpShow[i] - dt);
